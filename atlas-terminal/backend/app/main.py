@@ -14,7 +14,7 @@ from .config import APP_NAME, ROOT, settings
 from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
-from .routers import company, market, user
+from .routers import company, equity, market, user
 from .services import userdata
 from .services.live import hub
 
@@ -44,8 +44,12 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 @app.exception_handler(DataUnavailable)
-async def data_unavailable(_: Request, exc: DataUnavailable):
-    return JSONResponse(status_code=exc.status, content={"error": {"what": exc.what, "reason": exc.reason, "attempts": exc.attempts}})
+async def data_unavailable(request: Request, exc: DataUnavailable):
+    content = {"error": {"what": exc.what, "reason": exc.reason, "attempts": exc.attempts}}
+    if request.headers.get("x-atlas-client") == "1":
+        # Our UI renders N/A + reasons itself; a 2xx keeps browser consoles free of failed-resource noise.
+        return JSONResponse(status_code=200, content={**content, "status": exc.status})
+    return JSONResponse(status_code=exc.status, content=content)
 
 
 @app.exception_handler(ValueError)
@@ -53,7 +57,7 @@ async def bad_value(_: Request, exc: ValueError):
     return JSONResponse(status_code=400, content={"error": {"reason": str(exc)}})
 
 
-for r in (market.router, company.router, user.router):
+for r in (market.router, company.router, equity.router, user.router):
     app.include_router(r)
 
 

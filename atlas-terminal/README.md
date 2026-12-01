@@ -70,6 +70,13 @@ provider has no key shows `N/A` with the reason instead of failing.
 | Q | Detailed quote: last, change, bid/ask, volume vs average, day range, session VWAP | `MSFT Q` |
 | CH | Chart 1D–MAX, candles/line/area, volume, SMA/EMA/Bollinger/RSI/MACD, compare ≤5 tickers (% normalised), crosshair readout, trendlines | `AAPL CH 1Y`, `SPY CH 5Y QQQ IWM` |
 | WL | Unlimited live watchlists with selectable columns | `WL` |
+| FIN | Income statement, balance sheet, cash flow, key ratios; annual/quarterly; 5 or 10 years; YoY %; source AUTO/FMP/SEC | `AAPL FIN`, `MSFT FIN RATIOS` |
+| EST | Price-target consensus & upside, recommendation breakdown and trend, annual EPS/revenue estimates, earnings surprises | `NVDA EST` |
+| CMP | Peer table (valuation, growth, margins, returns); add/remove peers, saved per ticker | `MSFT CMP` |
+| NEWS | Ticker news, newest first, with source and timestamp; toggle to top market headlines | `AAPL NEWS`, `NEWS` |
+| FIL | SEC filings with form filters and text search; opens the document inside the panel | `TSLA FIL`, `AAPL FIL 10-K` |
+| OWN | Top institutional and fund holders (13F), insider transactions, net buy/sell over 3/6/12 months | `AAPL OWN` |
+| DIV | Dividend history, annual totals, 1/3/5/10-year growth, payout ratio, yield, frequency | `KO DIV` |
 | *(more functions are added phase by phase — see HELP / F1)* | | |
 
 ## 5. Data honesty rules
@@ -113,6 +120,10 @@ cd frontend && npm test
 * **Finnhub free** has no index, futures or FX quotes and no candles; those come from Yahoo (yfinance) and are labelled as such.
 * **FMP free** allows 250 calls/day, ~5 years of prices and limited statement history; the app counts calls and stops at 240.
 * **Yahoo (yfinance)** is unofficial and may throttle; it is used only to fill gaps the free tiers don't cover and as a fallback.
+* **FMP free** returns at most 5 rows per list (statements, earnings, dividends). FIN switches to **SEC XBRL** (as filed, 10+ years) beyond 5 periods. SEC quarterly figures that are only filed year-to-date are derived by subtracting consecutive YTD values and are labelled "derived".
+* **Institutional holders (13F)** and full **dividend history** are not on the free FMP/Finnhub plans; they come from Yahoo (top 10 holders as published by Yahoo).
+* **Price targets / estimates** for some small caps are not covered by the FMP free plan — shown as N/A with FMP's reason.
+* **Peer metrics** cost one Finnhub call per peer (60/min); CMP fills in progressively on first load, then is cached for 6 h.
 * **Bid/ask** comes from Yahoo and is often empty outside market hours.
 * London/Tokyo open/closed status uses regular session hours; local holidays are not modelled (NYSE holidays are).
 * `Ctrl+1…6` is reserved by some browsers for tab switching — use `Alt+1…6` there.

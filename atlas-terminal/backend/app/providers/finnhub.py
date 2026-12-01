@@ -81,3 +81,42 @@ class Finnhub:
     async def search(self, q: str) -> Sourced:
         j = await self._get("/search", q=q)
         return Sourced(j.get("result") or [], Meta(source=NAME, fetched_at=iso(utcnow())))
+
+    # ------------------------------------------------------------------ estimates / news / insiders / peers
+    async def recommendation(self, symbol: str) -> Sourced:
+        j = await self._get("/stock/recommendation", symbol=symbol)
+        if not j:
+            raise NotFound(NAME, f"no analyst recommendations for {symbol}")
+        return Sourced(j, eod_meta(NAME, as_of=j[0].get("period")))
+
+    async def earnings_surprises(self, symbol: str) -> Sourced:
+        j = await self._get("/stock/earnings", symbol=symbol)
+        if not j:
+            raise NotFound(NAME, f"no earnings history for {symbol}")
+        return Sourced(j, eod_meta(NAME, as_of=j[0].get("period"), note="Free plan: last 4 quarters"))
+
+    async def company_news(self, symbol: str, days: int = 14) -> Sourced:
+        today = date.today()
+        j = await self._get("/company-news", symbol=symbol,
+                            **{"from": (today - timedelta(days=days)).isoformat(), "to": today.isoformat()})
+        return Sourced(j or [], Meta(source=NAME, fetched_at=iso(utcnow()), freshness="DELAYED", note="news feed"))
+
+    async def market_news(self, category: str = "general") -> Sourced:
+        j = await self._get("/news", category=category)
+        return Sourced(j or [], Meta(source=NAME, fetched_at=iso(utcnow()), freshness="DELAYED", note="news feed"))
+
+    async def insider_transactions(self, symbol: str) -> Sourced:
+        j = await self._get("/stock/insider-transactions", symbol=symbol)
+        rows = (j or {}).get("data") or []
+        return Sourced(rows, eod_meta(NAME, as_of=rows[0].get("filingDate") if rows else None, note="SEC Form 3/4/5 via Finnhub"))
+
+    async def peers(self, symbol: str) -> Sourced:
+        j = await self._get("/stock/peers", symbol=symbol)
+        peers = [p for p in (j or []) if p and p != symbol]
+        if not peers:
+            raise NotFound(NAME, f"no peers for {symbol}")
+        return Sourced(peers, eod_meta(NAME))
+
+    async def earnings_calendar(self, start: str, end: str) -> Sourced:
+        j = await self._get("/calendar/earnings", **{"from": start, "to": end})
+        return Sourced((j or {}).get("earningsCalendar") or [], eod_meta(NAME))

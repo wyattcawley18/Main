@@ -15,6 +15,13 @@ const MODULES: Record<string, () => Promise<{ default: ComponentType<FnProps> }>
   Q: () => import("./Q"),
   CH: () => import("./CH"),
   WL: () => import("./WL"),
+  FIN: () => import("./FIN"),
+  EST: () => import("./EST"),
+  CMP: () => import("./CMP"),
+  NEWS: () => import("./NEWS"),
+  FIL: () => import("./FIL"),
+  OWN: () => import("./OWN"),
+  DIV: () => import("./DIV"),
   HELP: () => Promise.resolve({ default: HELPModule }),
 };
 

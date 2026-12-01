@@ -165,6 +165,9 @@ async def _run_chain(key: str, ttl: float, attempts: list[Attempt], what: str) -
             failures.append(e.as_attempt())
             health.record_error(e.provider, e)
             continue
+        except DataUnavailable as e:  # nested lookup (e.g. ticker -> CIK) failed: keep its reasons
+            failures.extend(e.attempts)
+            continue
         except Exception as e:  # unexpected parse/network error: treat as provider down
             log.exception("provider %s failed for %s", name, key)
             failures.append({"provider": name, "kind": "unavailable", "reason": f"{type(e).__name__}: {e}"[:200]})

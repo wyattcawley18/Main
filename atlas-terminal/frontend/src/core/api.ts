@@ -26,7 +26,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       res = await fetch(path, {
         ...init,
-        headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+        headers: { "Content-Type": "application/json", "X-Atlas-Client": "1", ...(init?.headers || {}) },
       });
     } catch {
       throw new ApiError(0, "Backend unreachable — is the server running?");
@@ -38,6 +38,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       body = null;
     }
+    // The backend reports data-unavailable as 200 + {error, status} for this client (keeps the console clean)
+    if (res.ok && body && body.error && typeof body.status === "number" && body.status >= 400) {
+      throw new ApiError(body.status, body.error.reason || "unavailable", body.error.attempts || []);
+    }
     if (!res.ok) {
       const e = body?.error || {};
       const detail = typeof body?.detail === "string" ? body.detail : Array.isArray(body?.detail) ? body.detail.map((d: any) => d.msg).join("; ") : "";
@@ -48,7 +52,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   })();
   if (method === "GET") {
     inflight.set(path, p);
-    p.finally(() => inflight.delete(path));
+    p.finally(() => inflight.delete(path)).catch(() => {});
   }
   return p;
 }

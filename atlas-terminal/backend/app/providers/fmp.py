@@ -82,3 +82,30 @@ class FMP:
             bars.append({"t": t, "o": r.get("open"), "h": r.get("high"), "l": r.get("low"),
                          "c": r.get("close"), "v": r.get("volume")})
         return Sourced({"interval": "1d", "bars": bars}, eod_meta(NAME, as_of=max(r["date"] for r in rows)))
+
+    # ------------------------------------------------------------------ estimates / peers / dividends
+    async def list_endpoint(self, path: str, symbol: str, what: str, **params) -> Sourced:
+        j = await self._get(path, symbol=symbol, **params)
+        if not j:
+            raise NotFound(NAME, f"no {what} for {symbol}")
+        return Sourced(j, eod_meta(NAME))
+
+    async def analyst_estimates(self, symbol: str, period: str = "annual") -> Sourced:
+        return await self.list_endpoint("/analyst-estimates", symbol, "analyst estimates", period=period, limit=10)
+
+    async def price_target_consensus(self, symbol: str) -> Sourced:
+        s = await self.list_endpoint("/price-target-consensus", symbol, "price targets")
+        return Sourced(s.data[0], s.meta)
+
+    async def grades_consensus(self, symbol: str) -> Sourced:
+        s = await self.list_endpoint("/grades-consensus", symbol, "analyst ratings")
+        return Sourced(s.data[0], s.meta)
+
+    async def earnings(self, symbol: str) -> Sourced:
+        return await self.list_endpoint("/earnings", symbol, "earnings history", limit=5)
+
+    async def peers(self, symbol: str) -> Sourced:
+        return await self.list_endpoint("/stock-peers", symbol, "peers")
+
+    async def dividends(self, symbol: str) -> Sourced:
+        return await self.list_endpoint("/dividends", symbol, "dividends", limit=5)

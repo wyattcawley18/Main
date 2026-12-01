@@ -107,7 +107,7 @@ class Yahoo:
     name = NAME
 
     def __init__(self):
-        self.bucket = TokenBucket(NAME, rate=40, per=60, capacity=8)
+        self.bucket = TokenBucket(NAME, rate=60, per=60, capacity=15)
         self._data = None
 
     def _yf(self):
@@ -234,3 +234,49 @@ class Yahoo:
         if future:
             info["nextEarnings"] = datetime.fromtimestamp(min(future), tz=timezone.utc).date().isoformat()
         return Sourced(info, eod_meta(NAME, note="Yahoo quote summary (gap-fill)"))
+
+    # ------------------------------------------------------------------ holders / dividends (gap-fill)
+    @staticmethod
+    def _holders_sync(symbol: str):
+        import yfinance as yf
+        t = yf.Ticker(symbol)
+        inst = t.institutional_holders
+        funds = t.mutualfund_holders
+        major = t.major_holders
+
+        def recs(df):
+            if df is None or getattr(df, "empty", True):
+                return []
+            out = []
+            for r in df.to_dict("records"):
+                out.append({k: (v.isoformat()[:10] if hasattr(v, "isoformat") else clean(v)) for k, v in r.items()})
+            return out
+        maj = {}
+        if major is not None and not getattr(major, "empty", True):
+            try:
+                maj = {k: clean(v) for k, v in major["Value"].to_dict().items()}
+            except Exception:
+                maj = {}
+        return recs(inst), recs(funds), maj
+
+    async def holders(self, symbol: str) -> Sourced:
+        inst, funds, major = await self._run(self._holders_sync, symbol)
+        if not inst and not funds:
+            raise NotFound(NAME, f"no institutional holder data for {symbol}")
+        as_of = max((r.get("Date Reported") for r in inst + funds if r.get("Date Reported")), default=None)
+        return Sourced({"institutions": inst, "funds": funds, "summary": major},
+                       eod_meta(NAME, as_of=as_of, note="Aggregated from 13F filings by Yahoo (gap-fill: not on free FMP/Finnhub plans)"))
+
+    @staticmethod
+    def _dividends_sync(symbol: str):
+        import yfinance as yf
+        s = yf.Ticker(symbol).dividends
+        if s is None or s.empty:
+            return []
+        return [{"date": ts.date().isoformat(), "amount": float(v)} for ts, v in s.items()]
+
+    async def dividends(self, symbol: str) -> Sourced:
+        rows = await self._run(self._dividends_sync, symbol)
+        if not rows:
+            raise NotFound(NAME, f"no dividend history for {symbol}")
+        return Sourced(rows, eod_meta(NAME, as_of=rows[-1]["date"], note="Ex-dividend dates & amounts (split-adjusted); gap-fill: FMP free returns 5 records"))
