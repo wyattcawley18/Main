@@ -33,6 +33,37 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE TABLE IF NOT EXISTS screens (
     name TEXT PRIMARY KEY, payload TEXT NOT NULL, updated REAL NOT NULL DEFAULT (unixepoch()));
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS paper_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+    account_type TEXT NOT NULL DEFAULT 'cash', starting_cash REAL NOT NULL, cash REAL NOT NULL,
+    settings TEXT NOT NULL DEFAULT '{}', created REAL NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE IF NOT EXISTS paper_positions (
+    account_id INTEGER NOT NULL, symbol TEXT NOT NULL, qty REAL NOT NULL, avg_cost REAL NOT NULL,
+    opened REAL NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (account_id, symbol));
+CREATE TABLE IF NOT EXISTS paper_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, symbol TEXT NOT NULL,
+    side TEXT NOT NULL, qty REAL NOT NULL, order_type TEXT NOT NULL, limit_price REAL, stop_price REAL,
+    trail_amount REAL, trail_percent REAL, trail_ref REAL, triggered INTEGER NOT NULL DEFAULT 0,
+    tif TEXT NOT NULL DEFAULT 'DAY', session_date TEXT, status TEXT NOT NULL, reason TEXT,
+    parent_id INTEGER, oco_group INTEGER, role TEXT, extended INTEGER NOT NULL DEFAULT 0,
+    created REAL NOT NULL DEFAULT (unixepoch()), updated REAL NOT NULL DEFAULT (unixepoch()),
+    filled_at REAL, fill_price REAL);
+CREATE INDEX IF NOT EXISTS paper_orders_status ON paper_orders(status);
+CREATE TABLE IF NOT EXISTS paper_fills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, account_id INTEGER NOT NULL,
+    symbol TEXT NOT NULL, side TEXT NOT NULL, qty REAL NOT NULL, price REAL NOT NULL,
+    commission REAL NOT NULL DEFAULT 0, fees REAL NOT NULL DEFAULT 0, realized REAL,
+    quote TEXT NOT NULL, note TEXT, filled_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS paper_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, kind TEXT NOT NULL,
+    symbol TEXT, amount REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'done', details TEXT,
+    ref_key TEXT UNIQUE, effective TEXT, at REAL NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE IF NOT EXISTS paper_journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, fill_id INTEGER, order_id INTEGER,
+    symbol TEXT, note TEXT NOT NULL, at REAL NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE IF NOT EXISTS paper_equity (
+    account_id INTEGER NOT NULL, day TEXT NOT NULL, equity REAL NOT NULL, cash REAL NOT NULL,
+    complete INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (account_id, day));
 """
 
 
@@ -69,6 +100,10 @@ class Database:
             await self.conn.commit()
             return cur.lastrowid or cur.rowcount
 
+    def tx(self):
+        """All-or-nothing block: `async with db.tx() as conn: await conn.execute(...)`."""
+        return _Tx(self)
+
     async def fetchall(self, sql: str, params: tuple | list = ()) -> list[dict]:
         async with self._lock:
             cur = await self.conn.execute(sql, params)
@@ -86,6 +121,26 @@ class Database:
 
     async def kv_set(self, k: str, v: Any) -> None:
         await self.execute("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, json.dumps(v)))
+
+
+class _Tx:
+    def __init__(self, db: "Database"):
+        self.db = db
+
+    async def __aenter__(self):
+        await self.db._lock.acquire()
+        await self.db.conn.execute("BEGIN")
+        return self.db.conn
+
+    async def __aexit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                await self.db.conn.commit()
+            else:
+                await self.db.conn.rollback()
+        finally:
+            self.db._lock.release()
+        return False
 
 
 db: Database | None = None

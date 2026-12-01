@@ -26,8 +26,32 @@ export function AlertToaster() {
         /* notifications unavailable */
       }
     };
+    const onPaper = (e: Event) => {
+      const f = (e as CustomEvent).detail as any;
+      let label: string, text: string;
+      if (f.margin_call) {
+        label = "MARGIN CALL (SIMULATED)";
+        text = `${f.account}: equity ${fmt(f.equity)} below maintenance ${fmt(f.maintenance)}`;
+      } else if (f.rejected) {
+        label = "ORDER REJECTED (SIMULATED)";
+        text = `#${f.order_id} ${f.symbol}: ${f.reason}`;
+      } else {
+        label = "FILLED (SIMULATED)";
+        text = `${String(f.side).replace(/_/g, " ").toUpperCase()} ${f.qty} ${f.symbol} @ ${fmt(f.price)} · ${f.account}${f.note ? ` · ${f.note}` : ""}`;
+      }
+      setItems((x) => [...x, { key: Date.now() + Math.random(), id: f.id ?? 0, symbol: f.symbol ?? "", label, value: NaN, triggered_price: null, change_pct: null, note: text, paper: true } as any].slice(-5));
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(`${document.title}: ${label}`, { body: text });
+      } catch {
+        /* notifications unavailable */
+      }
+    };
     window.addEventListener("atlas-alert", on);
-    return () => window.removeEventListener("atlas-alert", on);
+    window.addEventListener("atlas-paper", onPaper);
+    return () => {
+      window.removeEventListener("atlas-alert", on);
+      window.removeEventListener("atlas-paper", onPaper);
+    };
   }, []);
   if (!items.length) return null;
   return (
@@ -35,11 +59,11 @@ export function AlertToaster() {
       {items.map((a) => (
         <div key={a.key} style={{ background: "var(--bg-2)", border: "1px solid var(--amber)", padding: "6px 10px", minWidth: 260, boxShadow: "0 4px 18px #000" }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span className="label" style={{ fontWeight: 700 }}>⚑ ALERT · {a.symbol}</span>
+            <span className="label" style={{ fontWeight: 700 }}>{(a as any).paper ? `◆ ${a.label}` : `⚑ ALERT · ${a.symbol}`}</span>
             <button className="btn sm" onClick={() => setItems((x) => x.filter((y) => y.key !== a.key))}>×</button>
           </div>
-          <div>{a.label} {a.value}</div>
-          <div className="muted">last {fmt(a.triggered_price)} ({fmtPct(a.change_pct)}) · {a.meta?.source}</div>
+          {!(a as any).paper && <div>{a.label} {a.value}</div>}
+          {!(a as any).paper && <div className="muted">last {fmt(a.triggered_price)} ({fmtPct(a.change_pct)}) · {a.meta?.source}</div>}
           {a.note && <div className="muted">{a.note}</div>}
         </div>
       ))}

@@ -16,7 +16,7 @@ from .config import APP_NAME, ROOT, settings
 from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
-from .routers import company, equity, market, markets, tools, user
+from .routers import company, equity, market, markets, paper, tools, user
 from .services import userdata
 from .services.live import hub
 
@@ -38,6 +38,12 @@ async def lifespan(app: FastAPI):
     alert_engine.broadcast = hub.broadcast_all
     if alert_engine not in hub.listeners:
         hub.listeners.append(alert_engine)
+    from .services.paper import engine as paper_engine, ensure_default_account
+    await ensure_default_account()
+    await paper_engine.refresh_symbols()
+    paper_engine.broadcast = hub.broadcast_all
+    if paper_engine not in hub.listeners:
+        hub.listeners.append(paper_engine)
     hub.start()
     from .services.monitors import warm
     warm_task = asyncio.create_task(warm() if not os.getenv("ATLAS_NO_WARM") else asyncio.sleep(0))
@@ -73,7 +79,7 @@ async def bad_value(request: Request, exc: ValueError):
     return JSONResponse(status_code=400, content=content)
 
 
-for r in (market.router, company.router, equity.router, markets.router, tools.router, user.router):
+for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, user.router):
     app.include_router(r)
 
 

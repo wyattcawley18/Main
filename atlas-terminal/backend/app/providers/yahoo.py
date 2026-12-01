@@ -100,6 +100,10 @@ def normalize_quote(symbol: str, q: dict) -> dict:
         "exchange": q.get("fullExchangeName") or q.get("exchange"),
         "quote_type": q.get("quoteType"),
         "market_state": q.get("marketState"),
+        "pre_price": clean(q.get("preMarketPrice")),
+        "pre_time": iso(_ts(q.get("preMarketTime"))),
+        "post_price": clean(q.get("postMarketPrice")),
+        "post_time": iso(_ts(q.get("postMarketTime"))),
     }
 
 
@@ -397,3 +401,17 @@ class Yahoo:
         as_of = datetime.fromisoformat(latest) if latest else None
         meta = market_meta(NAME, as_of, symbol, declared_delay_min=15).with_(note="Option quotes delayed ≥15 min (OPRA via Yahoo)")
         return Sourced({"calls": calls, "puts": puts}, meta)
+
+
+    # ------------------------------------------------------------------ splits (paper-trading corporate actions)
+    @staticmethod
+    def _splits_sync(symbol: str):
+        import yfinance as yf
+        s = yf.Ticker(symbol).splits
+        if s is None or s.empty:
+            return []
+        return [{"date": ts.date().isoformat(), "ratio": float(v)} for ts, v in s.items() if v and v > 0]
+
+    async def splits(self, symbol: str) -> Sourced:
+        rows = await self._run(self._splits_sync, symbol)
+        return Sourced(rows, eod_meta(NAME, as_of=rows[-1]["date"] if rows else None, note="Split history (ratio = new shares per old share)"))

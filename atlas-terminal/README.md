@@ -91,7 +91,23 @@ the key itself — no quotes, no spaces. A brand-new FMP key may need its confir
 | ALRT | Price ≥/≤ and day-% alerts, stored in SQLite, with on-screen and browser notifications | `AAPL ALRT` |
 | CORR | Correlation matrix of daily log returns for a ticker list over 3M–5Y | `CORR AAPL MSFT SPY TLT GLD` |
 | CALC | Bond price/YTM/duration/convexity/DV01 and time-value-of-money solver (N, I/Y, PV, PMT, FV) | `CALC` |
+| PAPER | **SIMULATED** paper-trading accounts (cash or margin): positions, working orders, order history, fills blotter with the quote that caused each fill, activity (dividends, splits), trade journal, performance vs SPY, settings | `PAPER` |
+| TICKET | **SIMULATED** order entry: buy / sell / sell short / buy to cover; market, limit, stop, stop-limit, trailing stop ($ or %); DAY/GTC; extended hours (limit only); bracket take-profit + stop-loss (OCO); live preview of price, cost, fees and buying power | `AAPL TICKET` |
 | HELP | Searchable directory of every function with examples (also `F1`) | `HELP` |
+
+### Paper trading rules (PAPER / TICKET)
+
+Everything in PAPER and TICKET is labelled **SIMULATED**; no broker or real money is involved.
+* Orders fill **only on real, fresh quotes**: market orders at the ask (buys) / bid (sells); if no fresh bid/ask exists, at the last trade, flagged *"filled at last — no bid/ask"*. Limit and stop orders trigger only when a real quote crosses the price; limits fill at the better of the limit and the current bid/ask.
+* A quote older than **2 minutes** while the market is open never fills an order — it keeps working and shows why.
+* **Regular session** (09:30–16:00 ET, NYSE holidays and early closes) by default. Orders placed while closed queue for the next session. **Extended hours** (04:00–09:30, 16:00–20:00 ET) are opt-in per order and accept **limit orders only**, priced against pre/post-market prices.
+* **DAY** orders expire at the end of their session; **GTC** orders stay working. Bracket exits activate when the entry fills and cancel each other (OCO).
+* **No partial fills; immediate settlement; short borrow availability and borrow fees are not modelled.** Whole shares only ($ amounts are converted to whole shares).
+* **Cash account:** no shorting or leverage. **Margin account:** Reg T 50% initial (150% total for shorts), maintenance 25% long / 30% short; margin calls are flagged, auto-liquidation only if you enable it in SETTINGS.
+* Optional costs: commission per trade/share, SEC Section 31 fee and FINRA TAF on sales (default rates are the 2024 schedules — editable).
+* **Corporate actions** from real data: cash dividends are credited on the pay date for shares held at the ex-date (FMP provides pay dates; when only Yahoo's ex-date is available it is credited on the ex-date and says so); short positions are charged the dividend; splits adjust shares, cost basis and open orders.
+* Bid/ask comes from Yahoo's free quote, which can reflect a single venue rather than the national best bid/offer — spreads can look wider than at a real broker, and TICKET warns when they are wide.
+* The engine runs while Atlas Terminal is running (every ~5 s). Performance history is one equity snapshot per day while it runs.
 
 ## 4. Data honesty rules
 

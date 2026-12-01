@@ -48,6 +48,8 @@ class LiveClient {
         this.emit(msg.symbol, { ...prev, data: { ...prev.data, last, change, change_pct }, meta: msg.meta as Meta });
       } else if (msg.type === "alert") {
         window.dispatchEvent(new CustomEvent("atlas-alert", { detail: msg }));
+      } else if (msg.type === "paper_fill") {
+        window.dispatchEvent(new CustomEvent("atlas-paper", { detail: msg.fill }));
       }
     };
   }

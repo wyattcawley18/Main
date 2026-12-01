@@ -34,6 +34,8 @@ export const FUNCTIONS: FnDef[] = [
   { code: "CAL", name: "Earnings Calendar", category: "MARKETS", needsTicker: false, desc: "Earnings calendar for this week and next", example: "CAL" },
   { code: "SCR", name: "Screener", category: "TOOLS", needsTicker: false, desc: "Equity screener (market cap, P/E, yield, sector, growth...), saved screens", example: "SCR" },
   { code: "WL", name: "Watchlists", category: "TOOLS", needsTicker: false, desc: "Unlimited live watchlists with selectable columns", example: "WL" },
+  { code: "PAPER", name: "Paper Trading", category: "TOOLS", needsTicker: false, desc: "SIMULATED brokerage accounts: positions, working orders, fills blotter, activity, journal, performance vs SPY, settings", example: "PAPER" },
+  { code: "TICKET", name: "Order Ticket", category: "TOOLS", needsTicker: true, desc: "SIMULATED order entry: market/limit/stop/stop-limit/trailing, DAY/GTC, brackets (OCO), live preview of cost and buying power", example: "AAPL TICKET" },
   { code: "PORT", name: "Portfolio", category: "TOOLS", needsTicker: false, desc: "Positions, cost basis, live and day P&L, allocation, beta, Sharpe, drawdown vs S&P 500", example: "PORT" },
   { code: "ALRT", name: "Alerts", category: "TOOLS", needsTicker: false, desc: "Price / % move alerts with browser notifications", example: "AAPL ALRT" },
   { code: "CORR", name: "Correlation", category: "TOOLS", needsTicker: false, desc: "Correlation matrix of daily returns for a ticker list", example: "CORR AAPL MSFT SPY TLT" },
