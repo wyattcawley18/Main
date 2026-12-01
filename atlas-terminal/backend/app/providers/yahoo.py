@@ -1,0 +1,236 @@
+"""Yahoo Finance via yfinance — FALLBACK / GAP-FILL ONLY.
+
+Used where the primary free tiers have no coverage (indices, futures, FX intraday, bid/ask, volume,
+intraday & >5y history, options) or when a primary provider is rate limited. Unofficial API, so it is
+rate limited conservatively and every value is labelled with its source.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from datetime import datetime, timezone
+
+from ..core.markets import classify, eod_meta, market_meta
+from ..core.models import Meta, NotFound, ProviderDown, RateLimited, Sourced, iso, utcnow
+from ..core.ratelimit import TokenBucket
+
+NAME = "Yahoo (yfinance)"
+log = logging.getLogger("atlas.yahoo")
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+
+QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
+SPARK_URL = "https://query1.finance.yahoo.com/v7/finance/spark"
+
+# span -> (period, interval)
+SPANS = {
+    "1D": ("1d", "1m"),
+    "5D": ("5d", "5m"),
+    "1M": ("1mo", "30m"),
+    "6M": ("6mo", "1d"),
+    "YTD": ("ytd", "1d"),
+    "1Y": ("1y", "1d"),
+    "2Y": ("2y", "1d"),
+    "5Y": ("5y", "1d"),
+    "10Y": ("10y", "1d"),
+    "MAX": ("max", "1mo"),
+}
+
+
+def clean(x):
+    if x is None:
+        return None
+    if isinstance(x, (int, float)):
+        f = float(x)
+        return None if math.isnan(f) or math.isinf(f) else x
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return x
+    return None if math.isnan(f) or math.isinf(f) else f
+
+
+def _ts(x) -> datetime | None:
+    if isinstance(x, (int, float)) and x > 0:
+        return datetime.fromtimestamp(x, tz=timezone.utc)
+    if hasattr(x, "to_pydatetime"):
+        return x.to_pydatetime().astimezone(timezone.utc)
+    return None
+
+
+def quote_meta(symbol: str, raw: dict) -> Meta:
+    as_of = _ts(raw.get("regularMarketTime"))
+    src = raw.get("quoteSourceName") or ""
+    declared = raw.get("exchangeDataDelayedBy") if "real time" not in src.lower() else None
+    always_open = raw.get("quoteType") in ("CRYPTOCURRENCY",)
+    fr, dm = classify(as_of, symbol=symbol, declared_delay_min=declared or None, always_open=always_open)
+    if raw.get("quoteType") in ("CURRENCY", "FUTURE") and as_of is not None:
+        # FX/futures trade ~24h on weekdays: judge by age, not by the NYSE session.
+        fr, dm = classify(as_of, symbol=symbol, always_open=as_of.weekday() < 5 and (utcnow() - as_of).days < 1)
+    m = Meta(source=NAME, fetched_at=iso(utcnow()), as_of=iso(as_of), freshness=fr, delay_min=dm)
+    if src:
+        m = m.with_(note=f"Quote source: {src}")
+    return m
+
+
+def normalize_quote(symbol: str, q: dict) -> dict:
+    last = clean(q.get("regularMarketPrice"))
+    prev = clean(q.get("regularMarketPreviousClose"))
+    return {
+        "symbol": symbol,
+        "name": q.get("longName") or q.get("shortName"),
+        "last": last,
+        "change": clean(q.get("regularMarketChange")),
+        "change_pct": clean(q.get("regularMarketChangePercent")),
+        "open": clean(q.get("regularMarketOpen")),
+        "high": clean(q.get("regularMarketDayHigh")),
+        "low": clean(q.get("regularMarketDayLow")),
+        "prev_close": prev,
+        "volume": clean(q.get("regularMarketVolume")),
+        "avg_volume_3m": clean(q.get("averageDailyVolume3Month")),
+        "avg_volume_10d": clean(q.get("averageDailyVolume10Day")),
+        "bid": clean(q.get("bid")) or None,
+        "ask": clean(q.get("ask")) or None,
+        "bid_size": clean(q.get("bidSize")) or None,
+        "ask_size": clean(q.get("askSize")) or None,
+        "high_52w": clean(q.get("fiftyTwoWeekHigh")),
+        "low_52w": clean(q.get("fiftyTwoWeekLow")),
+        "market_cap": clean(q.get("marketCap")),
+        "currency": q.get("currency"),
+        "exchange": q.get("fullExchangeName") or q.get("exchange"),
+        "quote_type": q.get("quoteType"),
+        "market_state": q.get("marketState"),
+    }
+
+
+class Yahoo:
+    name = NAME
+
+    def __init__(self):
+        self.bucket = TokenBucket(NAME, rate=40, per=60, capacity=8)
+        self._data = None
+
+    def _yf(self):
+        if self._data is None:
+            from yfinance.data import YfData
+            self._data = YfData()
+        return self._data
+
+    async def _run(self, fn, *a, max_wait: float = 4, **kw):
+        await self.bucket.acquire(max_wait=max_wait)
+        try:
+            return await asyncio.to_thread(fn, *a, **kw)
+        except (NotFound, RateLimited):
+            raise
+        except Exception as e:
+            msg = str(e)
+            if "Too Many Requests" in msg or "Rate limit" in msg or "429" in msg:
+                self.bucket.penalize(60)
+                raise RateLimited(NAME, "Yahoo rate limited the request")
+            raise ProviderDown(NAME, f"{type(e).__name__}: {msg[:120]}")
+
+    def _get_json_sync(self, url: str, params: dict) -> dict:
+        r = self._yf().get(url, params=params)
+        if r.status_code == 429:
+            raise RateLimited(NAME, "Yahoo returned 429")
+        if r.status_code >= 400:
+            raise ProviderDown(NAME, f"HTTP {r.status_code}")
+        return r.json()
+
+    # ------------------------------------------------------------------ batch quotes
+    async def quotes(self, symbols: list[str]) -> dict[str, Sourced]:
+        """Up to ~150 symbols per call. Unknown symbols are simply absent from the result."""
+        out: dict[str, Sourced] = {}
+        for i in range(0, len(symbols), 150):
+            chunk = symbols[i:i + 150]
+            j = await self._run(self._get_json_sync, QUOTE_URL, {"symbols": ",".join(chunk)})
+            for q in (j.get("quoteResponse") or {}).get("result") or []:
+                sym = q.get("symbol")
+                if not sym or q.get("regularMarketPrice") is None:
+                    continue
+                out[sym.upper()] = Sourced(normalize_quote(sym.upper(), q), quote_meta(sym, q))
+        return out
+
+    async def quote(self, symbol: str) -> Sourced:
+        res = await self.quotes([symbol])
+        if symbol.upper() not in res:
+            raise NotFound(NAME, f"no quote for {symbol}")
+        return res[symbol.upper()]
+
+    async def spark(self, symbols: list[str], range_: str = "1d", interval: str = "5m") -> dict[str, dict]:
+        """Batch mini-series (used by tape/monitors). Returns sym -> {meta, t[], c[]}."""
+        j = await self._run(self._get_json_sync, SPARK_URL,
+                            {"symbols": ",".join(symbols), "range": range_, "interval": interval})
+        out = {}
+        for res in (j.get("spark") or {}).get("result") or []:
+            resp = (res.get("response") or [{}])[0]
+            closes = (((resp.get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+            out[res["symbol"].upper()] = {"meta": resp.get("meta") or {}, "t": resp.get("timestamp") or [], "c": closes}
+        return out
+
+    # ------------------------------------------------------------------ history
+    @staticmethod
+    def _history_sync(symbol: str, period: str, interval: str):
+        import yfinance as yf
+        t = yf.Ticker(symbol)
+        df = t.history(period=period, interval=interval, auto_adjust=False, actions=False)
+        try:
+            md = dict(t.history_metadata or {})
+        except Exception:
+            md = {}
+        return df, md
+
+    async def history(self, symbol: str, span: str) -> Sourced:
+        period, interval = SPANS.get(span, SPANS["1Y"])
+        df, md = await self._run(self._history_sync, symbol, period, interval)
+        if df is None or df.empty:
+            raise NotFound(NAME, f"no price history for {symbol}")
+        bars = []
+        for ts, row in df.iterrows():
+            c = clean(row.get("Close"))
+            if c is None:
+                continue
+            bars.append({"t": int(ts.timestamp()), "o": clean(row.get("Open")), "h": clean(row.get("High")),
+                         "l": clean(row.get("Low")), "c": c, "v": clean(row.get("Volume"))})
+        if not bars:
+            raise NotFound(NAME, f"no price history for {symbol}")
+        last = datetime.fromtimestamp(bars[-1]["t"], tz=timezone.utc)
+        intraday = interval[-1] in "mh"
+        if intraday:
+            meta = market_meta(NAME, _ts(md.get("regularMarketTime")) or last, symbol)
+        else:
+            meta = eod_meta(NAME, as_of=last)
+        data = {"interval": interval, "bars": bars, "gmtoffset": md.get("gmtoffset"),
+                "exchange_tz": md.get("exchangeTimezoneName"), "currency": md.get("currency")}
+        return Sourced(data, meta)
+
+    async def intraday_vwap(self, symbol: str) -> Sourced:
+        """Session VWAP computed locally from today's 1-minute bars: sum(typical*vol)/sum(vol)."""
+        h = await self.history(symbol, "1D")
+        bars = [b for b in h.data["bars"] if b.get("v")]
+        vol = sum(b["v"] for b in bars)
+        if not bars or vol <= 0:
+            raise NotFound(NAME, "no intraday volume to compute VWAP")
+        pv = sum(((b["h"] + b["l"] + b["c"]) / 3) * b["v"] for b in bars if b["h"] is not None and b["l"] is not None)
+        return Sourced({"vwap": pv / vol, "bars": len(bars)},
+                       h.meta.with_(note="VWAP computed locally from 1-min bars"))
+
+    # ------------------------------------------------------------------ quote summary (profile gap-fill)
+    @staticmethod
+    def _info_sync(symbol: str) -> dict:
+        import yfinance as yf
+        return dict(yf.Ticker(symbol).info or {})
+
+    async def info(self, symbol: str) -> Sourced:
+        info = await self._run(self._info_sync, symbol)
+        if not info or (info.get("quoteType") is None and info.get("regularMarketPrice") is None):
+            raise NotFound(NAME, f"no quote summary for {symbol}")
+        if info.get("dividendYield") is not None:
+            info["dividendYieldPct"] = info["dividendYield"]  # yfinance reports this in percent
+        if info.get("city") or info.get("country"):
+            info["hq"] = ", ".join(x for x in (info.get("address1"), info.get("city"), info.get("state"), info.get("country")) if x)
+        now = utcnow().timestamp()
+        future = [t for t in (info.get("earningsTimestamp"), info.get("earningsTimestampStart")) if isinstance(t, (int, float)) and t > now]
+        if future:
+            info["nextEarnings"] = datetime.fromtimestamp(min(future), tz=timezone.utc).date().isoformat()
+        return Sourced(info, eod_meta(NAME, note="Yahoo quote summary (gap-fill)"))

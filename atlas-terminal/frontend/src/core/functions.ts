@@ -1,0 +1,44 @@
+/** Function directory: code, description, example. Components are mapped in functions/index.tsx. */
+export type Category = "EQUITY" | "MARKETS" | "TOOLS";
+
+export interface FnDef {
+  code: string;
+  name: string;
+  category: Category;
+  needsTicker: boolean;
+  desc: string;
+  example: string;
+  args?: string;
+}
+
+export const FUNCTIONS: FnDef[] = [
+  { code: "DES", name: "Description", category: "EQUITY", needsTicker: true, desc: "Company overview: business, sector, size, valuation multiples, 52w range, shares, float, next earnings", example: "AAPL DES" },
+  { code: "Q", name: "Quote", category: "EQUITY", needsTicker: true, desc: "Detailed live quote: last, change, bid/ask, volume vs average, day range, VWAP", example: "MSFT Q" },
+  { code: "CH", name: "Chart", category: "EQUITY", needsTicker: true, desc: "Interactive chart: candles/line/area, volume, SMA/EMA/Bollinger/RSI/MACD, compare up to 5, trendlines", example: "AAPL CH 1Y", args: "[1D|5D|1M|6M|YTD|1Y|5Y|MAX] [vs SYM ...]" },
+  { code: "FIN", name: "Financials", category: "EQUITY", needsTicker: true, desc: "Income statement, balance sheet, cash flow (annual/quarterly), YoY %, key ratios", example: "AAPL FIN" },
+  { code: "EST", name: "Estimates", category: "EQUITY", needsTicker: true, desc: "Analyst EPS/revenue estimates, price targets, recommendations, earnings surprises", example: "NVDA EST" },
+  { code: "CMP", name: "Peer Compare", category: "EQUITY", needsTicker: true, desc: "Peer comparison of valuation and growth metrics with editable peer list", example: "MSFT CMP" },
+  { code: "OWN", name: "Ownership", category: "EQUITY", needsTicker: true, desc: "Institutional holders (13F) and insider transactions with net buy/sell", example: "AAPL OWN" },
+  { code: "FIL", name: "Filings", category: "EQUITY", needsTicker: true, desc: "SEC filings browser with form filters; opens filings in-panel", example: "TSLA FIL" },
+  { code: "DIV", name: "Dividends", category: "EQUITY", needsTicker: true, desc: "Dividend history, payout ratio, growth rate", example: "KO DIV" },
+  { code: "OPT", name: "Options", category: "EQUITY", needsTicker: true, desc: "Options chain by expiration with IV, OI, Black-Scholes Greeks, ITM highlight", example: "SPY OPT" },
+  { code: "NEWS", name: "News", category: "EQUITY", needsTicker: false, desc: "Ticker news (newest first); without a ticker: top market headlines", example: "AAPL NEWS" },
+  { code: "WM", name: "World Markets", category: "MARKETS", needsTicker: false, desc: "World equity indices by region with % change and last update", example: "WM" },
+  { code: "MOV", name: "Movers", category: "MARKETS", needsTicker: false, desc: "Top gainers, losers and most active", example: "MOV" },
+  { code: "HEAT", name: "Heatmap", category: "MARKETS", needsTicker: false, desc: "S&P 500 heatmap by sector, sized by market cap, colored by % change", example: "HEAT" },
+  { code: "FX", name: "FX Matrix", category: "MARKETS", needsTicker: false, desc: "Major/cross currency matrix", example: "FX" },
+  { code: "CRV", name: "Yield Curve", category: "MARKETS", needsTicker: false, desc: "US Treasury curve with 1W/1M/1Y-ago overlays and 2s10s spread", example: "CRV" },
+  { code: "CMDTY", name: "Commodities", category: "MARKETS", needsTicker: false, desc: "Energy, metals, ags via futures and ETF proxies (labeled)", example: "CMDTY" },
+  { code: "CRYPTO", name: "Crypto", category: "MARKETS", needsTicker: false, desc: "Top coins by market cap", example: "CRYPTO" },
+  { code: "ECO", name: "Economics", category: "MARKETS", needsTicker: false, desc: "Economic release calendar and FRED series browser with charts", example: "ECO CPIAUCSL" },
+  { code: "CAL", name: "Earnings Calendar", category: "MARKETS", needsTicker: false, desc: "Earnings calendar for this week and next", example: "CAL" },
+  { code: "SCR", name: "Screener", category: "TOOLS", needsTicker: false, desc: "Equity screener (market cap, P/E, yield, sector, growth...), saved screens", example: "SCR" },
+  { code: "WL", name: "Watchlists", category: "TOOLS", needsTicker: false, desc: "Unlimited live watchlists with selectable columns", example: "WL" },
+  { code: "PORT", name: "Portfolio", category: "TOOLS", needsTicker: false, desc: "Positions, cost basis, live and day P&L, allocation, beta, Sharpe, drawdown vs S&P 500", example: "PORT" },
+  { code: "ALRT", name: "Alerts", category: "TOOLS", needsTicker: false, desc: "Price / % move alerts with browser notifications", example: "AAPL ALRT" },
+  { code: "CORR", name: "Correlation", category: "TOOLS", needsTicker: false, desc: "Correlation matrix of daily returns for a ticker list", example: "CORR AAPL MSFT SPY TLT" },
+  { code: "CALC", name: "Calculators", category: "TOOLS", needsTicker: false, desc: "Bond price/YTM/duration/convexity and time-value-of-money", example: "CALC" },
+  { code: "HELP", name: "Help", category: "TOOLS", needsTicker: false, desc: "Searchable directory of every function", example: "HELP" },
+];
+
+export const FN_BY_CODE = new Map(FUNCTIONS.map((f) => [f.code, f]));

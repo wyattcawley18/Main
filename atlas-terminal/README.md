@@ -1,0 +1,118 @@
+# Atlas Terminal
+
+A keyboard-driven, multi-panel market workstation that runs locally on your machine.
+Black screen, amber text, dense tables, a command line in every panel — and every number
+tells you where it came from and how fresh it is.
+
+> The name lives in one place: `atlas.config.json` → `app_name`. Change it and restart.
+
+---
+
+## 1. Requirements
+
+| Tool | Version | Windows install |
+|---|---|---|
+| Python | 3.11 or newer | https://www.python.org/downloads/ — tick **"Add python.exe to PATH"** |
+| Node.js | 20 or newer (LTS) | https://nodejs.org/ |
+
+Check: `py --version` (or `python --version`) and `node --version`.
+
+## 2. Start it (one command)
+
+**Windows:** double-click `start.bat`, or in a terminal:
+
+```bat
+start.bat
+```
+
+**macOS / Linux:**
+
+```bash
+./start.sh
+```
+
+The first run creates `.venv`, installs packages, builds the UI (about a minute), then opens
+http://localhost:8765. Later runs start in seconds. Options: `--no-browser`, `--port 9000`,
+`--rebuild`, `--dev` (Vite hot reload on :5173).
+
+## 3. API keys
+
+Copy `.env.example` to `.env` (the start script does this for you) and paste your keys.
+`.env` is git-ignored; keys are never hard-coded. Every key is optional — a function whose
+provider has no key shows `N/A` with the reason instead of failing.
+
+| Provider | Used for | Free tier (checked Dec 2026) | Sign up | `.env` |
+|---|---|---|---|---|
+| Finnhub | Quotes, live trade stream, news, earnings calendar, insiders, recommendations | 60 calls/min, WebSocket ≤ 50 symbols | https://finnhub.io/register | `FINNHUB_API_KEY` |
+| Financial Modeling Prep | Profiles, statements, ratios, estimates, peers, screener, EOD history | 250 calls/day, US only, 5y history | https://site.financialmodelingprep.com/register | `FMP_API_KEY` |
+| FRED | Economic series | 120 calls/min | https://fredaccount.stlouisfed.org/apikeys | `FRED_API_KEY` |
+| CoinGecko (optional) | Crypto | Demo key: 100/min, 10k/month (≈5/min keyless) | https://www.coingecko.com/en/developers/dashboard | `COINGECKO_API_KEY` |
+| SEC EDGAR | Filings, 13F, XBRL, ticker list | 10 req/s, **requires** a contact User-Agent | — | `SEC_USER_AGENT="Your Name you@email.com"` |
+| US Treasury, Frankfurter (ECB), Yahoo (yfinance) | Yield curve, FX, gap-fill | No key | — | — |
+
+## 4. Using it
+
+* `TICKER FUNCTION` ⏎ — e.g. `AAPL DES`, `MSFT CH 5Y`
+* `FUNCTION` ⏎ — runs on the panel's current ticker (or market-wide, e.g. `WM`)
+* `TICKER` ⏎ — change ticker, keep the function
+* Autocomplete by symbol **or company name**; `Tab` accepts; `↑/↓` history; `Esc` back
+* `/` focus command line · `Ctrl+1…6` (or `Alt+1…6`) focus panel · `Ctrl+K` palette · `F1` help
+* Click a panel's colored square to put it in a **link group**: panels with the same color share a ticker
+* Layout buttons `1 2 4 6` (top right); drag the dividers to resize; save/load layouts from `Ctrl+K`
+* Hover any number → source, data timestamp, `REAL-TIME` / `DELAYED n m` / `END-OF-DAY`
+* Every table: click headers to sort, `−/+` decimals, `CSV` export
+
+### Functions
+
+| Code | What it does | Example |
+|---|---|---|
+| DES | Company overview: description, sector, industry, employees, HQ, market cap, EV, P/E, P/B, EV/EBITDA, yield, beta, 52w range, shares out, float, next earnings | `AAPL DES` |
+| Q | Detailed quote: last, change, bid/ask, volume vs average, day range, session VWAP | `MSFT Q` |
+| CH | Chart 1D–MAX, candles/line/area, volume, SMA/EMA/Bollinger/RSI/MACD, compare ≤5 tickers (% normalised), crosshair readout, trendlines | `AAPL CH 1Y`, `SPY CH 5Y QQQ IWM` |
+| WL | Unlimited live watchlists with selectable columns | `WL` |
+| *(more functions are added phase by phase — see HELP / F1)* | | |
+
+## 5. Data honesty rules
+
+* Every value carries `{source, fetched_at, as_of, freshness}` and shows it on hover.
+* Freshness is computed from the data's **own timestamp** and the exchange calendar:
+  `REAL-TIME` (≤ 90 s old while the market is open), `DELAYED n m`, or `END-OF-DAY`.
+* Nothing is estimated or filled in. Missing values render as `N/A` with the reason
+  (no key, not on your plan, rate limited, not reported, symbol not found).
+* If every provider fails but an older cached copy exists, it is shown marked **STALE**
+  with the failure reason.
+
+## 6. Architecture
+
+```
+backend/app/
+  core/        cache (memory + SQLite, single-flight, stale-on-error), rate limits (token bucket + persistent daily quota),
+               market calendar & freshness, SQLite, HTTP error translation, provider health
+  providers/   one module per source (finnhub, fmp, sec, yahoo, ...) behind per-data-type interfaces (base.py)
+  services/    per-function logic choosing provider chains (swap sources here without touching the UI)
+  routers/     REST API      /ws  live quote hub (Finnhub WebSocket + budgeted polling)
+frontend/src/
+  core/        store (panels, links, history), command parser, fuzzy search, live socket, indicators
+  components/  workspace, panel, command line, data table (virtualised), tooltips
+  functions/   one module per function code
+```
+
+Cache TTLs: quotes 5 s · intraday history 60 s · daily history 12 h · fundamentals 24 h · filings 6 h ·
+news 5 min · FX/curve 1 h · crypto 60 s. Entries ≥ 10 min persist in SQLite (`data/atlas.sqlite3`), so
+restarts don't burn the FMP daily quota.
+
+## 7. Tests
+
+```bash
+.venv/bin/python -m pytest backend/tests        # Windows: .venv\Scripts\python -m pytest backend\tests
+cd frontend && npm test
+```
+
+## 8. Known data limitations
+
+* **Finnhub free** has no index, futures or FX quotes and no candles; those come from Yahoo (yfinance) and are labelled as such.
+* **FMP free** allows 250 calls/day, ~5 years of prices and limited statement history; the app counts calls and stops at 240.
+* **Yahoo (yfinance)** is unofficial and may throttle; it is used only to fill gaps the free tiers don't cover and as a fallback.
+* **Bid/ask** comes from Yahoo and is often empty outside market hours.
+* London/Tokyo open/closed status uses regular session hours; local holidays are not modelled (NYSE holidays are).
+* `Ctrl+1…6` is reserved by some browsers for tab switching — use `Alt+1…6` there.

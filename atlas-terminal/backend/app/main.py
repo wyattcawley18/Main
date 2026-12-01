@@ -1,0 +1,92 @@
+"""Atlas Terminal backend: FastAPI app serving the REST API, the live WebSocket and the built frontend."""
+from __future__ import annotations
+
+import json
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .config import APP_NAME, ROOT, settings
+from .core import db as dbmod
+from .core import http
+from .core.models import DataUnavailable
+from .routers import company, market, user
+from .services import userdata
+from .services.live import hub
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("atlas")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await dbmod.init_db(settings.db_path)
+    await userdata.ensure_default_watchlist()
+    for fn in _startup_hooks:
+        await fn()
+    hub.start()
+    log.info("%s backend ready on http://localhost:%s", APP_NAME, settings.port)
+    yield
+    await hub.stop()
+    await http.close()
+    if dbmod.db:
+        await dbmod.db.close()
+
+
+_startup_hooks: list = []
+
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+@app.exception_handler(DataUnavailable)
+async def data_unavailable(_: Request, exc: DataUnavailable):
+    return JSONResponse(status_code=exc.status, content={"error": {"what": exc.what, "reason": exc.reason, "attempts": exc.attempts}})
+
+
+@app.exception_handler(ValueError)
+async def bad_value(_: Request, exc: ValueError):
+    return JSONResponse(status_code=400, content={"error": {"reason": str(exc)}})
+
+
+for r in (market.router, company.router, user.router):
+    app.include_router(r)
+
+
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
+    await hub.connect(ws)
+    try:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                await hub.handle(ws, json.loads(raw))
+            except (ValueError, TypeError):
+                await ws.send_json({"type": "error", "reason": "bad message"})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.disconnect(ws)
+
+
+# ---------------------------------------------------------------- frontend (built SPA)
+DIST = ROOT / "frontend" / "dist"
+if (DIST / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+
+@app.get("/{path:path}", include_in_schema=False)
+async def spa(path: str):
+    if path.startswith("api/"):
+        return JSONResponse(status_code=404, content={"error": {"reason": "unknown endpoint"}})
+    f = DIST / path
+    if path and f.is_file() and DIST in f.resolve().parents:
+        return FileResponse(f)
+    index = DIST / "index.html"
+    if index.exists():
+        return FileResponse(index)
+    return JSONResponse(status_code=503, content={"error": {"reason": "frontend not built — run the start script"}})
