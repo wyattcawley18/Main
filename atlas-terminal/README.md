@@ -77,6 +77,15 @@ provider has no key shows `N/A` with the reason instead of failing.
 | FIL | SEC filings with form filters and text search; opens the document inside the panel | `TSLA FIL`, `AAPL FIL 10-K` |
 | OWN | Top institutional and fund holders (13F), insider transactions, net buy/sell over 3/6/12 months | `AAPL OWN` |
 | DIV | Dividend history, annual totals, 1/3/5/10-year growth, payout ratio, yield, frequency | `KO DIV` |
+| WM | World equity indices by region (Americas / Europe / Asia-Pacific), live, with local session status and last update | `WM` |
+| MOV | Top gainers, losers, most active — large/mid caps (Yahoo screens) or all US listings (FMP) with a min-price filter | `MOV` |
+| HEAT | S&P 500 treemap by GICS sector, sized by market cap, colored by % change; zoom into a sector | `HEAT` |
+| FX | Live majors strip plus a 16-currency cross-rate matrix (ECB reference rates) with 1-day % change | `FX` |
+| CRV | US Treasury par curve with 1W/1M/1Y-ago overlays, tenor changes in bp, 2s10s spread history | `CRV` |
+| CMDTY | Energy, metals, agriculture: front-month futures and ETF proxies, each labelled | `CMDTY` |
+| CRYPTO | Top 100 coins by market cap with 1h/24h/7d change | `CRYPTO` |
+| ECO | FRED release calendar (needs FRED key) and a FRED series browser with charts, search, YoY | `ECO`, `ECO UNRATE` |
+| CAL | Earnings calendar this/next week with estimates/actuals; filter by day, listing, text | `CAL` |
 | *(more functions are added phase by phase — see HELP / F1)* | | |
 
 ## 5. Data honesty rules
@@ -124,6 +133,12 @@ cd frontend && npm test
 * **Institutional holders (13F)** and full **dividend history** are not on the free FMP/Finnhub plans; they come from Yahoo (top 10 holders as published by Yahoo).
 * **Price targets / estimates** for some small caps are not covered by the FMP free plan — shown as N/A with FMP's reason.
 * **Peer metrics** cost one Finnhub call per peer (60/min); CMP fills in progressively on first load, then is cached for 6 h.
+* **S&P 500 members** come from State Street's daily SPY holdings file; **sectors** from the 11 Select Sector SPDR holdings files (GICS). Both are published once per business day.
+* **Index, futures, FX-spot and crypto-fallback quotes** come from Yahoo (not on free Finnhub). Futures are continuous front-month contracts; ETF proxies are fund share prices, not commodity prices — both are labelled.
+* **FX matrix** uses ECB reference rates (one fixing per business day ~16:00 CET); crosses are computed through USD.
+* **Treasury.gov** is slow (~20 s per yearly file); the curve is cached and pre-loaded at startup.
+* **ECO release calendar** and FRED search/metadata need `FRED_API_KEY`; without it, series charts still work via FRED's public CSV. FRED gives release dates, not times of day. Finnhub's and FMP's economic calendars are paid-only.
+* **MOV (ALL US via FMP)** refreshes at most every 15 minutes to protect the 250/day quota.
 * **Bid/ask** comes from Yahoo and is often empty outside market hours.
 * London/Tokyo open/closed status uses regular session hours; local holidays are not modelled (NYSE holidays are).
 * `Ctrl+1…6` is reserved by some browsers for tab switching — use `Alt+1…6` there.

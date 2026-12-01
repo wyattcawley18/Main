@@ -109,3 +109,13 @@ class FMP:
 
     async def dividends(self, symbol: str) -> Sourced:
         return await self.list_endpoint("/dividends", symbol, "dividends", limit=5)
+
+    async def movers(self, kind: str) -> Sourced:
+        path = {"gainers": "/biggest-gainers", "losers": "/biggest-losers", "active": "/most-actives"}[kind]
+        j = await self._get(path)
+        if not j:
+            raise NotFound(NAME, f"no {kind} returned")
+        rows = [{"symbol": r.get("symbol"), "name": r.get("name"), "last": r.get("price"), "change": r.get("change"),
+                 "change_pct": r.get("changesPercentage"), "exchange": r.get("exchange")} for r in j]
+        from ..core.models import Meta, iso, utcnow
+        return Sourced(rows, Meta(source=NAME, fetched_at=iso(utcnow()), freshness="DELAYED", note="FMP market movers (all US listings)"))

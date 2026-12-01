@@ -29,7 +29,7 @@ export function App() {
       import("./functions/Q");
       import("./functions/CH");
       import("./functions/WL");
-      for (const m of ["FIN", "EST", "CMP", "NEWS", "FIL", "OWN", "DIV"]) import(`./functions/${m}.tsx`);
+      for (const m of ["FIN", "EST", "CMP", "NEWS", "FIL", "OWN", "DIV", "WM", "MOV", "HEAT", "FX", "CRV", "CMDTY", "CRYPTO", "ECO", "CAL"]) import(`./functions/${m}.tsx`);
     });
   }, []);
 

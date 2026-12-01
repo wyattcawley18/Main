@@ -39,7 +39,7 @@ async def close() -> None:
 
 async def get(provider: str, url: str, *, params: dict | None = None, headers: dict | None = None,
               bucket=None, quota=None, not_found_on_404: bool = True,
-              bucket_wait: float = 2.0) -> httpx.Response:
+              bucket_wait: float = 2.0, timeout: float | None = None) -> httpx.Response:
     """GET with rate limiting and error translation. Returns the response on 2xx."""
     if _key_rejected_until.get(provider, 0) > time.monotonic():
         raise MissingKey(provider, "API key rejected (401) — check .env (retrying in a few minutes)")
@@ -48,7 +48,8 @@ async def get(provider: str, url: str, *, params: dict | None = None, headers: d
     if quota is not None:
         await quota.consume()
     try:
-        r = await client().get(url, params=params, headers=headers)
+        kw = {"timeout": httpx.Timeout(timeout, connect=10.0)} if timeout else {}
+        r = await client().get(url, params=params, headers=headers, **kw)
     except httpx.TimeoutException:
         raise ProviderDown(provider, "request timed out")
     except httpx.HTTPError as e:

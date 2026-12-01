@@ -85,17 +85,49 @@ EXCHANGES = {
     "TKY": Exchange("TKY", "Tokyo", "Asia/Tokyo", ((time(9, 0), time(11, 30)), (time(12, 30), time(15, 30)))),
 }
 
+def _x(code, city, tz, *sessions):
+    return Exchange(code, city, tz, tuple((time(*a), time(*b)) for a, b in sessions))
+
+
+# Regular sessions of other markets (used only to label freshness; holidays not modelled)
+OTHER_EXCHANGES = {
+    "TOR": _x("TOR", "Toronto", "America/Toronto", ((9, 30), (16, 0))),
+    "SAO": _x("SAO", "São Paulo", "America/Sao_Paulo", ((10, 0), (17, 0))),
+    "MEX": _x("MEX", "Mexico City", "America/Mexico_City", ((8, 30), (15, 0))),
+    "FRA": _x("FRA", "Frankfurt", "Europe/Berlin", ((9, 0), (17, 30))),
+    "PAR": _x("PAR", "Paris", "Europe/Paris", ((9, 0), (17, 30))),
+    "AMS": _x("AMS", "Amsterdam", "Europe/Amsterdam", ((9, 0), (17, 30))),
+    "MAD": _x("MAD", "Madrid", "Europe/Madrid", ((9, 0), (17, 30))),
+    "MIL": _x("MIL", "Milan", "Europe/Rome", ((9, 0), (17, 30))),
+    "ZRH": _x("ZRH", "Zurich", "Europe/Zurich", ((9, 0), (17, 30))),
+    "HKG": _x("HKG", "Hong Kong", "Asia/Hong_Kong", ((9, 30), (12, 0)), ((13, 0), (16, 0))),
+    "SHA": _x("SHA", "Shanghai", "Asia/Shanghai", ((9, 30), (11, 30)), ((13, 0), (15, 0))),
+    "SEO": _x("SEO", "Seoul", "Asia/Seoul", ((9, 0), (15, 30))),
+    "SYD": _x("SYD", "Sydney", "Australia/Sydney", ((10, 0), (16, 0))),
+    "BOM": _x("BOM", "Mumbai", "Asia/Kolkata", ((9, 15), (15, 30))),
+    "TPE": _x("TPE", "Taipei", "Asia/Taipei", ((9, 0), (13, 30))),
+    "SIN": _x("SIN", "Singapore", "Asia/Singapore", ((9, 0), (12, 0)), ((13, 0), (17, 0))),
+}
+
 # Yahoo-style suffix -> exchange used for freshness. Unknown suffixes fall back to NY.
-_SUFFIX_EXCHANGE = {"L": "LDN", "T": "TKY"}
-_INDEX_EXCHANGE = {"^FTSE": "LDN", "^N225": "TKY", "^GDAXI": "LDN", "^FCHI": "LDN", "^STOXX50E": "LDN"}
+_SUFFIX_EXCHANGE = {"L": "LDN", "T": "TKY", "TO": "TOR", "SA": "SAO", "MX": "MEX", "DE": "FRA", "F": "FRA", "PA": "PAR",
+                    "AS": "AMS", "MC": "MAD", "MI": "MIL", "SW": "ZRH", "HK": "HKG", "SS": "SHA", "SZ": "SHA",
+                    "KS": "SEO", "AX": "SYD", "NS": "BOM", "BO": "BOM", "TW": "TPE", "SI": "SIN"}
+_INDEX_EXCHANGE = {"^FTSE": "LDN", "^N225": "TKY", "^GDAXI": "FRA", "^FCHI": "PAR", "^STOXX50E": "FRA",
+                   "^GSPTSE": "TOR", "^BVSP": "SAO", "^MXX": "MEX", "^IBEX": "MAD", "^AEX": "AMS", "^SSMI": "ZRH",
+                   "^HSI": "HKG", "^KS11": "SEO", "^AXJO": "SYD", "^BSESN": "BOM", "^TWII": "TPE", "^STI": "SIN"}
+
+
+def _ex(code: str) -> Exchange:
+    return EXCHANGES.get(code) or OTHER_EXCHANGES.get(code) or EXCHANGES["NY"]
 
 
 def exchange_for(symbol: str) -> Exchange:
     s = symbol.upper()
     if s in _INDEX_EXCHANGE:
-        return EXCHANGES[_INDEX_EXCHANGE[s]]
+        return _ex(_INDEX_EXCHANGE[s])
     if "." in s:
-        return EXCHANGES.get(_SUFFIX_EXCHANGE.get(s.rsplit(".", 1)[1], "NY"), EXCHANGES["NY"])
+        return _ex(_SUFFIX_EXCHANGE.get(s.rsplit(".", 1)[1], "NY"))
     return EXCHANGES["NY"]
 
 

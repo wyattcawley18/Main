@@ -22,6 +22,15 @@ const MODULES: Record<string, () => Promise<{ default: ComponentType<FnProps> }>
   FIL: () => import("./FIL"),
   OWN: () => import("./OWN"),
   DIV: () => import("./DIV"),
+  WM: () => import("./WM"),
+  MOV: () => import("./MOV"),
+  HEAT: () => import("./HEAT"),
+  FX: () => import("./FX"),
+  CRV: () => import("./CRV"),
+  CMDTY: () => import("./CMDTY"),
+  CRYPTO: () => import("./CRYPTO"),
+  ECO: () => import("./ECO"),
+  CAL: () => import("./CAL"),
   HELP: () => Promise.resolve({ default: HELPModule }),
 };
 

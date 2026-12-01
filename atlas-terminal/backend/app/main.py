@@ -1,8 +1,10 @@
 """Atlas Terminal backend: FastAPI app serving the REST API, the live WebSocket and the built frontend."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -14,7 +16,7 @@ from .config import APP_NAME, ROOT, settings
 from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
-from .routers import company, equity, market, user
+from .routers import company, equity, market, markets, user
 from .services import userdata
 from .services.live import hub
 
@@ -29,8 +31,11 @@ async def lifespan(app: FastAPI):
     for fn in _startup_hooks:
         await fn()
     hub.start()
+    from .services.monitors import warm
+    warm_task = asyncio.create_task(warm() if not os.getenv("ATLAS_NO_WARM") else asyncio.sleep(0))
     log.info("%s backend ready on http://localhost:%s", APP_NAME, settings.port)
     yield
+    warm_task.cancel()
     await hub.stop()
     await http.close()
     if dbmod.db:
@@ -57,7 +62,7 @@ async def bad_value(_: Request, exc: ValueError):
     return JSONResponse(status_code=400, content={"error": {"reason": str(exc)}})
 
 
-for r in (market.router, company.router, equity.router, user.router):
+for r in (market.router, company.router, equity.router, markets.router, user.router):
     app.include_router(r)
 
 

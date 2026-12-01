@@ -280,3 +280,28 @@ class Yahoo:
         if not rows:
             raise NotFound(NAME, f"no dividend history for {symbol}")
         return Sourced(rows, eod_meta(NAME, as_of=rows[-1]["date"], note="Ex-dividend dates & amounts (split-adjusted); gap-fill: FMP free returns 5 records"))
+
+    # ------------------------------------------------------------------ predefined screeners (movers)
+    @staticmethod
+    def _screen_sync(name: str, count: int):
+        import yfinance as yf
+        return yf.screen(name, count=count)
+
+    async def screen(self, kind: str, count: int = 50) -> Sourced:
+        name = {"gainers": "day_gainers", "losers": "day_losers", "active": "most_actives"}[kind]
+        j = await self._run(self._screen_sync, name, count)
+        quotes = (j or {}).get("quotes") or []
+        if not quotes:
+            raise NotFound(NAME, f"no {kind} returned")
+        rows = []
+        latest = None
+        for q in quotes:
+            t = _ts(q.get("regularMarketTime"))
+            latest = max(latest, t) if latest and t else (t or latest)
+            rows.append({"symbol": q.get("symbol"), "name": q.get("shortName") or q.get("longName"),
+                         "last": clean(q.get("regularMarketPrice")), "change": clean(q.get("regularMarketChange")),
+                         "change_pct": clean(q.get("regularMarketChangePercent")), "volume": clean(q.get("regularMarketVolume")),
+                         "avg_volume_3m": clean(q.get("averageDailyVolume3Month")), "market_cap": clean(q.get("marketCap")),
+                         "exchange": q.get("fullExchangeName")})
+        meta = market_meta(NAME, latest, "")
+        return Sourced(rows, meta.with_(note=f"Yahoo predefined screen '{name}' (US, liquid large/mid caps)"))

@@ -1,7 +1,11 @@
 """Test fixtures. Tests never touch the network: HTTP is mocked with respx, Yahoo with a fake."""
 from __future__ import annotations
 
+import os
+
 import pytest
+
+os.environ["ATLAS_NO_WARM"] = "1"
 
 from app.core import cache as cachemod
 from app.core import db as dbmod
