@@ -506,3 +506,26 @@ async def test_13f_nt_notice_explains_missing_recent_quarters(figi):
     v = await I.fund(CIK)
     assert v["period"] == "2026-09-30" and "13F-NT" in v["notice"] and "2026-12-31" in v["notice"]
     assert "2026-12-31" not in v["periods"]
+
+
+@respx.mock
+async def test_openfigi_uses_cins_for_non_us_issuers():
+    route = respx.post(FIGI_URL).mock(return_value=httpx.Response(200, json=[{"data": [{"ticker": "LIN", "exchCode": "US"}]},
+                                                                            {"data": [{"ticker": "AAPL", "exchCode": "US"}]}]))
+    await OpenFIGI(key="").map_cusips(["G54950103", "037833100"])
+    import json
+    sent = json.loads(route.calls[0].request.content)
+    assert [j["idType"] for j in sent] == ["ID_CINS", "ID_CUSIP"]
+
+
+async def test_negative_mappings_are_rechecked_and_cins_migration(figi):
+    db = get_db()
+    old = 1_000_000.0
+    await db.execute("INSERT INTO cusip_map(cusip, found, mapped_at) VALUES('G54950103', 0, ?)", (__import__("time").time(),))
+    await db.execute("INSERT INTO cusip_map(cusip, found, mapped_at) VALUES('999999999', 0, ?)", (old,))
+    await db.execute("INSERT INTO cusip_map(cusip, ticker, found, mapped_at) VALUES('037833100', 'AAPL', 1, ?)", (old,))
+    m = await I.cached_map(["G54950103", "999999999", "037833100"])
+    assert set(m) == {"G54950103", "037833100"}          # month-old "not found" is treated as unknown again
+    await I.migrate_cins()
+    assert set(await I.cached_map(["G54950103", "037833100"])) == {"037833100"}
+    await I.migrate_cins()                                 # idempotent

@@ -168,14 +168,28 @@ _mapper_task: asyncio.Task | None = None
 _mapper_error: str | None = None
 
 
+NEGATIVE_RECHECK = 30 * 86400   # "no listing found" is re-checked monthly (new listings, ADRs)
+
+
+async def migrate_cins() -> None:
+    """One-time: CINS codes (non-US issuers) were looked up as ID_CUSIP before; drop those false "not found" results."""
+    db = get_db()
+    if await db.kv_get("migr:cins_v1"):
+        return
+    await db.execute("DELETE FROM cusip_map WHERE found=0 AND substr(cusip,1,1) GLOB '[A-Za-z]'")
+    await db.kv_set("migr:cins_v1", True)
+
+
 async def cached_map(cusips: list[str]) -> dict[str, dict]:
     db = get_db()
     out = {}
+    stale_before = time.time() - NEGATIVE_RECHECK
     for i in range(0, len(cusips), 500):
         chunk = cusips[i:i + 500]
         q = ",".join("?" * len(chunk))
         for r in await db.fetchall(f"SELECT * FROM cusip_map WHERE cusip IN ({q})", chunk):
-            out[r["cusip"]] = r
+            if r["found"] or (r["mapped_at"] or 0) >= stale_before:
+                out[r["cusip"]] = r
     return out
 
 
@@ -218,6 +232,29 @@ def enqueue(cusips: list[str]) -> None:
     _queue = {**new, **{c: None for c in _queue if c not in new}}
     if _queue and (_mapper_task is None or _mapper_task.done()):
         _mapper_task = asyncio.create_task(_mapper())
+
+
+async def tickers_for(cusips_by_priority: list[str], map_now: bool = True) -> dict[str, dict]:
+    """CUSIP -> {"ticker", "status"} for any caller (13F, N-PORT). Most important CUSIPs first: a few are mapped
+    synchronously when the background mapper is idle, the rest are queued (they jump ahead of older backlog)."""
+    cus = [c for c in dict.fromkeys(cusips_by_priority) if c and len(c) == 9 and c != "000000000"]
+    mapped = await cached_map(cus)
+    missing = [c for c in cus if c not in mapped]
+    if missing:
+        busy = _mapper_task is not None and not _mapper_task.done()
+        if map_now and not busy:
+            try:
+                await _store_map(await P.openfigi.map_cusips(missing[: P.openfigi.jobs_per_request * 3], max_wait=2))
+            except ProviderError:
+                pass
+            mapped = await cached_map(cus)
+        enqueue([c for c in missing if c not in mapped])
+    out = {}
+    for c in cus:
+        m = mapped.get(c)
+        out[c] = {"ticker": m["ticker"] if m and m["found"] else None,
+                  "status": "mapped" if m and m["found"] else ("no US listing in OpenFIGI" if m else "mapping pending")}
+    return out
 
 
 def mapping_status() -> dict:

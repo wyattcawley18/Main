@@ -6,6 +6,8 @@ export interface FnDef {
   name: string;
   category: Category;
   needsTicker: boolean;
+  /** Optional ticker: "FUNCTION TICKER" is read as a ticker (e.g. "ETF QQQ XLK", "NEWS AAPL"). */
+  acceptsTicker?: boolean;
   desc: string;
   example: string;
   args?: string;
@@ -22,7 +24,9 @@ export const FUNCTIONS: FnDef[] = [
   { code: "FIL", name: "Filings", category: "EQUITY", needsTicker: true, desc: "SEC filings browser with form filters; opens filings in-panel", example: "TSLA FIL" },
   { code: "DIV", name: "Dividends", category: "EQUITY", needsTicker: true, desc: "Dividend history, payout ratio, growth rate", example: "KO DIV" },
   { code: "OPT", name: "Options", category: "EQUITY", needsTicker: true, desc: "Options chain by expiration with IV, OI, Black-Scholes Greeks, ITM highlight", example: "SPY OPT" },
-  { code: "NEWS", name: "News", category: "EQUITY", needsTicker: false, desc: "Ticker news (newest first); without a ticker: top market headlines", example: "AAPL NEWS" },
+  { code: "EARN", name: "Earnings", category: "EQUITY", needsTicker: true, desc: "Earnings deep-dive: next report (date, before open / after close, consensus), last 12 reports with EPS/revenue surprises, the stock's actual reaction to each, and the options-implied move", example: "NVDA EARN" },
+  { code: "ETF", name: "ETF Look-through", category: "EQUITY", needsTicker: false, acceptsTicker: true, desc: "ETF holdings with weights, sector and country breakdown (issuer file or SEC N-PORT); overlap between two ETFs; your PORT exposure looked through into ETF constituents", example: "QQQ ETF", args: "[OTHER ETF for overlap] — e.g. QQQ ETF XLK; plain ETF = my exposure" },
+  { code: "NEWS", name: "News", category: "EQUITY", needsTicker: false, acceptsTicker: true, desc: "Ticker news (newest first); without a ticker: top market headlines", example: "AAPL NEWS" },
   { code: "WM", name: "World Markets", category: "MARKETS", needsTicker: false, desc: "World equity indices by region with % change and last update", example: "WM" },
   { code: "MOV", name: "Movers", category: "MARKETS", needsTicker: false, desc: "Top gainers, losers and most active", example: "MOV" },
   { code: "HEAT", name: "Heatmap", category: "MARKETS", needsTicker: false, desc: "S&P 500 heatmap by sector, sized by market cap, colored by % change", example: "HEAT" },
@@ -30,16 +34,17 @@ export const FUNCTIONS: FnDef[] = [
   { code: "CRV", name: "Yield Curve", category: "MARKETS", needsTicker: false, desc: "US Treasury curve with 1W/1M/1Y-ago overlays and 2s10s spread", example: "CRV" },
   { code: "CMDTY", name: "Commodities", category: "MARKETS", needsTicker: false, desc: "Energy, metals, ags via futures and ETF proxies (labeled)", example: "CMDTY" },
   { code: "CRYPTO", name: "Crypto", category: "MARKETS", needsTicker: false, desc: "Top coins by market cap", example: "CRYPTO" },
+  { code: "MACRO", name: "Macro Dashboard", category: "MARKETS", needsTicker: false, desc: "One-screen US macro dashboard from FRED: inflation, labor, growth, rates & money, stress & sentiment — latest, change, YoY, sparkline, next release", example: "MACRO" },
   { code: "ECO", name: "Economics", category: "MARKETS", needsTicker: false, desc: "Economic release calendar and FRED series browser with charts", example: "ECO CPIAUCSL" },
   { code: "CAL", name: "Earnings Calendar", category: "MARKETS", needsTicker: false, desc: "Earnings calendar for this week and next", example: "CAL" },
   { code: "SCR", name: "Screener", category: "TOOLS", needsTicker: false, desc: "Equity screener (market cap, P/E, yield, sector, growth...), saved screens", example: "SCR" },
   { code: "WL", name: "Watchlists", category: "TOOLS", needsTicker: false, desc: "Unlimited live watchlists with selectable columns", example: "WL" },
   { code: "PAPER", name: "Paper Trading", category: "TOOLS", needsTicker: false, desc: "SIMULATED brokerage accounts: positions, working orders, fills blotter, activity, journal, performance vs SPY, settings", example: "PAPER" },
   { code: "TICKET", name: "Order Ticket", category: "TOOLS", needsTicker: true, desc: "SIMULATED order entry: market/limit/stop/stop-limit/trailing, DAY/GTC, brackets (OCO), live preview of cost and buying power", example: "AAPL TICKET" },
-  { code: "INST", name: "13F Fund Tracker", category: "TOOLS", needsTicker: false, desc: "Institutional 13F holdings with quarter-over-quarter changes for tracked funds; with a ticker: which tracked funds hold or changed it", example: "INST", args: "[TICKER for reverse lookup]" },
-  { code: "INSD", name: "Insider Feed", category: "TOOLS", needsTicker: false, desc: "Market-wide SEC Form 4 insider transactions: purchases, sales, filters by $ value, your holdings/watchlists, cluster buys, alerts", example: "INSD" },
+  { code: "INST", name: "13F Fund Tracker", category: "TOOLS", needsTicker: false, acceptsTicker: true, desc: "Institutional 13F holdings with quarter-over-quarter changes for tracked funds; with a ticker: which tracked funds hold or changed it", example: "INST", args: "[TICKER for reverse lookup]" },
+  { code: "INSD", name: "Insider Feed", category: "TOOLS", needsTicker: false, acceptsTicker: true, desc: "Market-wide SEC Form 4 insider transactions: purchases, sales, filters by $ value, your holdings/watchlists, cluster buys, alerts", example: "INSD" },
   { code: "PORT", name: "Portfolio", category: "TOOLS", needsTicker: false, desc: "Positions, cost basis, live and day P&L, allocation, beta, Sharpe, drawdown vs S&P 500", example: "PORT" },
-  { code: "ALRT", name: "Alerts", category: "TOOLS", needsTicker: false, desc: "Price / % move alerts with browser notifications", example: "AAPL ALRT" },
+  { code: "ALRT", name: "Alerts", category: "TOOLS", needsTicker: false, acceptsTicker: true, desc: "Price / % move alerts with browser notifications", example: "AAPL ALRT" },
   { code: "CORR", name: "Correlation", category: "TOOLS", needsTicker: false, desc: "Correlation matrix of daily returns for a ticker list", example: "CORR AAPL MSFT SPY TLT" },
   { code: "CALC", name: "Calculators", category: "TOOLS", needsTicker: false, desc: "Bond price/YTM/duration/convexity and time-value-of-money", example: "CALC" },
   { code: "HELP", name: "Help", category: "TOOLS", needsTicker: false, desc: "Searchable directory of every function", example: "HELP" },

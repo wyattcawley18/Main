@@ -403,6 +403,27 @@ class Yahoo:
         return Sourced({"calls": calls, "puts": puts}, meta)
 
 
+    # ------------------------------------------------------------------ earnings dates (EARN)
+    @staticmethod
+    def _earnings_dates_sync(symbol: str, limit: int):
+        import yfinance as yf
+        df = yf.Ticker(symbol).get_earnings_dates(limit=limit)
+        if df is None or df.empty:
+            return []
+        out = []
+        for ts, r in df.iterrows():
+            out.append({"when": ts.isoformat(), "eps_est": clean(r.get("EPS Estimate")), "eps_actual": clean(r.get("Reported EPS")),
+                        "surprise_pct": clean(r.get("Surprise(%)"))})
+        return out
+
+    async def earnings_dates(self, symbol: str, limit: int = 16) -> Sourced:
+        """Past and next report dates WITH the announcement time (US/Eastern), EPS estimate/actual, surprise %."""
+        rows = await self._run(self._earnings_dates_sync, symbol, limit)
+        if not rows:
+            raise NotFound(NAME, f"no earnings dates for {symbol} (funds, indices and unknown tickers have none)")
+        past = [r for r in rows if r["eps_actual"] is not None]
+        return Sourced(rows, eod_meta(NAME, as_of=past[0]["when"][:10] if past else None, note="Yahoo earnings calendar"))
+
     # ------------------------------------------------------------------ splits (paper-trading corporate actions)
     @staticmethod
     def _splits_sync(symbol: str):

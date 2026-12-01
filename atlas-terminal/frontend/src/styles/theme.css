@@ -173,3 +173,6 @@ a { color: var(--cyan); }
 .pad table td { padding: 0 6px; white-space: nowrap; }
 .pad table thead td { border-bottom: 1px solid var(--line-2); }
 .pad table tbody tr:hover { background: var(--bg-3); }
+.macro-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px; margin-top: 3px; }
+.macro-tile { border: 1px solid var(--line-2); background: var(--bg-2); padding: 3px 6px; cursor: pointer; min-width: 0; }
+.macro-tile:hover { border-color: var(--amber-dim); }

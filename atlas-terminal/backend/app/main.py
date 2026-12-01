@@ -16,7 +16,7 @@ from .config import APP_NAME, ROOT, settings
 from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
-from .routers import company, equity, market, markets, ownership13, paper, tools, user
+from .routers import company, equity, market, markets, ownership13, paper, research, tools, user
 from .services import userdata
 from .services.live import hub
 
@@ -33,6 +33,8 @@ async def lifespan(app: FastAPI):
     await userdata.ensure_default_watchlist()
     for fn in _startup_hooks:
         await fn()
+    from .services.inst import migrate_cins
+    await migrate_cins()
     from .services.tools import alert_engine
     await alert_engine.reload()
     alert_engine.broadcast = hub.broadcast_all
@@ -84,7 +86,7 @@ async def bad_value(request: Request, exc: ValueError):
     return JSONResponse(status_code=400, content=content)
 
 
-for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, ownership13.router, user.router):
+for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, ownership13.router, research.router, user.router):
     app.include_router(r)
 
 

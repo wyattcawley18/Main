@@ -30,7 +30,7 @@ export function App() {
       import("./functions/Q");
       import("./functions/CH");
       import("./functions/WL");
-      for (const m of ["FIN", "EST", "CMP", "NEWS", "FIL", "OWN", "DIV", "WM", "MOV", "HEAT", "FX", "CRV", "CMDTY", "CRYPTO", "ECO", "CAL", "SCR", "PORT", "ALRT", "OPT", "CORR", "CALC", "PAPER", "TICKET", "INST", "INSD"]) import(`./functions/${m}.tsx`);
+      for (const m of ["FIN", "EST", "CMP", "NEWS", "FIL", "OWN", "DIV", "WM", "MOV", "HEAT", "FX", "CRV", "CMDTY", "CRYPTO", "ECO", "CAL", "SCR", "PORT", "ALRT", "OPT", "CORR", "CALC", "PAPER", "TICKET", "INST", "INSD", "EARN", "ETF", "MACRO"]) import(`./functions/${m}.tsx`);
     });
   }, []);
 

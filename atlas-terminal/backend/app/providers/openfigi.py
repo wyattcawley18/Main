@@ -12,6 +12,11 @@ NAME = "OpenFIGI"
 URL = "https://api.openfigi.com/v3/mapping"
 
 
+def id_type(code: str) -> str:
+    """CUSIPs of non-US issuers start with a letter (CINS numbers, e.g. Linde G54950103); OpenFIGI only finds them as ID_CINS."""
+    return "ID_CINS" if code[:1].isalpha() else "ID_CUSIP"
+
+
 class OpenFIGI:
     name = NAME
 
@@ -31,7 +36,7 @@ class OpenFIGI:
             if self.key:
                 headers["X-OPENFIGI-APIKEY"] = self.key
             try:
-                r = await http.client().post(URL, json=[{"idType": "ID_CUSIP", "idValue": c} for c in chunk], headers=headers,
+                r = await http.client().post(URL, json=[{"idType": id_type(c), "idValue": c} for c in chunk], headers=headers,
                                              timeout=20)
             except Exception as e:
                 from ..core.models import ProviderDown

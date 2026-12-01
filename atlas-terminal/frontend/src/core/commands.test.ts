@@ -12,6 +12,10 @@ describe("parseCommand", () => {
   it("index symbol", () => expect(parseCommand("^GSPC CH")).toEqual({ ticker: "^GSPC", fn: "CH", args: [] }));
   it("garbage", () => expect(parseCommand("hello world foo")).toBeNull());
   it("13F reverse lookup", () => expect(parseCommand("aapl inst")).toEqual({ ticker: "AAPL", fn: "INST", args: [] }));
+  it("ETF overlap, function first", () => expect(parseCommand("ETF QQQ XLK")).toEqual({ fn: "ETF", ticker: "QQQ", args: ["XLK"] }));
+  it("ETF overlap, ticker first", () => expect(parseCommand("qqq etf xlk")).toEqual({ ticker: "QQQ", fn: "ETF", args: ["XLK"] }));
+  it("earnings", () => expect(parseCommand("NVDA EARN")).toEqual({ ticker: "NVDA", fn: "EARN", args: [] }));
+  it("macro alone", () => expect(parseCommand("MACRO")).toEqual({ fn: "MACRO", args: [] }));
   it("insider feed alone", () => expect(parseCommand("INSD")).toEqual({ fn: "INSD", args: [] }));
 });
 

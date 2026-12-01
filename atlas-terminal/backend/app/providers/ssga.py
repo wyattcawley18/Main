@@ -20,6 +20,18 @@ SECTOR_FUNDS = {
 }
 
 
+def fund_name(content: bytes) -> str | None:
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        for r in wb.active.iter_rows(values_only=True, max_row=3):
+            if r and r[0] == "Fund Name:":
+                return str(r[1])
+    except Exception:
+        return None
+    return None
+
+
 def parse_holdings(content: bytes) -> tuple[str | None, list[dict]]:
     import openpyxl
     try:
@@ -48,7 +60,11 @@ def parse_holdings(content: bytes) -> tuple[str | None, list[dict]]:
         t = str(r[1]).strip()
         if not t or t in ("-", "CASH_USD") or " " in t:
             continue
-        out.append({"ticker": t, "name": r[0], "weight": float(r[hdr.index("Weight")])})
+        cusip = str(r[hdr.index("Identifier")]).strip().upper() if "Identifier" in hdr and r[hdr.index("Identifier")] else None
+        shares = r[hdr.index("Shares Held")] if "Shares Held" in hdr else None
+        out.append({"ticker": t, "name": r[0], "weight": float(r[hdr.index("Weight")]),
+                    "cusip": cusip if cusip and len(cusip) == 9 else None,
+                    "shares": float(shares) if isinstance(shares, (int, float)) else None})
     return as_of, out
 
 
@@ -63,6 +79,18 @@ class SSGA:
         if "spreadsheet" not in r.headers.get("content-type", ""):
             raise ProviderDown(NAME, f"{fund} holdings file not returned (got {r.headers.get('content-type', '?')})")
         return await asyncio.to_thread(parse_holdings, r.content)
+
+    async def fund_file(self, fund: str) -> Sourced:
+        """Any SPDR fund's official daily holdings (name, ticker, CUSIP, weight %, shares)."""
+        r = await http.get(NAME, URL.format(t=fund.lower()), headers={"User-Agent": "Mozilla/5.0"}, bucket=self.bucket, bucket_wait=10)
+        if "spreadsheet" not in r.headers.get("content-type", ""):
+            raise NotFound(NAME, f"State Street publishes no holdings file for {fund}")
+        as_of, rows = await asyncio.to_thread(parse_holdings, r.content)
+        if not rows:
+            raise NotFound(NAME, f"empty holdings file for {fund}")
+        name = await asyncio.to_thread(fund_name, r.content)
+        return Sourced({"fund_name": name, "as_of": as_of, "holdings": rows},
+                       eod_meta(NAME, as_of=as_of, note=f"Official State Street daily holdings file for {fund}"))
 
     async def sp500(self) -> Sourced:
         as_of, spy = await self.holdings("SPY")

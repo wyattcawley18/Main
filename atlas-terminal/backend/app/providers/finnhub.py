@@ -120,3 +120,11 @@ class Finnhub:
     async def earnings_calendar(self, start: str, end: str) -> Sourced:
         j = await self._get("/calendar/earnings", **{"from": start, "to": end})
         return Sourced((j or {}).get("earningsCalendar") or [], eod_meta(NAME))
+
+    async def earnings_calendar_symbol(self, symbol: str, start: str, end: str) -> Sourced:
+        """One symbol's report dates in a window, with bmo/amc timing and EPS/revenue (free plan: about the last and next report)."""
+        j = await self._get("/calendar/earnings", symbol=symbol, **{"from": start, "to": end})
+        rows = sorted((j or {}).get("earningsCalendar") or [], key=lambda r: r.get("date") or "", reverse=True)
+        if not rows:
+            raise NotFound(NAME, f"no earnings calendar entries for {symbol}")
+        return Sourced(rows, eod_meta(NAME, note="Finnhub earnings calendar"))

@@ -77,3 +77,17 @@ class FRED:
         j = await self._api("/releases/dates", realtime_start=start, realtime_end=end,
                             include_release_dates_with_no_data="true", limit=1000, sort_order="asc")
         return Sourced(j.get("release_dates") or [], eod_meta(NAME, note="FRED release calendar"))
+
+    async def series_release(self, series_id: str) -> Sourced:
+        j = await self._api("/series/release", series_id=series_id)
+        rel = (j.get("releases") or [None])[0]
+        if not rel:
+            raise NotFound(NAME, f"no release for {series_id}")
+        return Sourced(rel, eod_meta(NAME))
+
+    async def release_schedule(self, release_id: int, start: str) -> Sourced:
+        """Scheduled dates of one release from `start` on (FRED publishes the official calendar ahead)."""
+        j = await self._api("/release/dates", release_id=release_id, realtime_start=start, realtime_end="9999-12-31",
+                            include_release_dates_with_no_data="true", sort_order="asc", limit=50)
+        dates = [d["date"] for d in j.get("release_dates") or [] if d.get("date") and d["date"] >= start]
+        return Sourced(dates, eod_meta(NAME, note="FRED release calendar"))

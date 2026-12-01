@@ -299,7 +299,8 @@ async def earnings_calendar(week: str = "this") -> dict:
 async def warm() -> None:
     """Background cache warm-up for slow, slowly-changing sources (runs at startup)."""
     import logging
-    for name, coro in (("yield curve", curve), ("S&P 500 constituents", heatmap)):
+    from .macro import dashboard as macro_dashboard
+    for name, coro in (("yield curve", curve), ("S&P 500 constituents", heatmap), ("macro dashboard", macro_dashboard)):
         try:
             await coro()
         except Exception as e:  # warm-up is best effort

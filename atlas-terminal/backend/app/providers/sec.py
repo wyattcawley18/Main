@@ -124,6 +124,35 @@ class SEC:
         hits = ((r.json().get("hits") or {}).get("hits")) or []
         return [{"cik": int(h["_id"]), "name": (h.get("_source") or {}).get("entity")} for h in hits if str(h.get("_id", "")).isdigit()]
 
+    # ------------------------------------------------------------------ funds / N-PORT (ETF)
+    async def fund_tickers(self) -> Sourced:
+        """ETF / mutual fund share classes: ticker -> (trust CIK, series id, class id)."""
+        r = await self._get(f"{WWW}/files/company_tickers_mf.json")
+        j = r.json()
+        fields = j.get("fields") or []
+        rows = [dict(zip(fields, row)) for row in j.get("data") or []]
+        if not rows:
+            raise NotFound(NAME, "empty fund ticker list")
+        return Sourced(rows, eod_meta(NAME, note="SEC company_tickers_mf.json"))
+
+    async def nport_filings(self, series_id: str) -> list[dict]:
+        """Public N-PORT filings for one fund series (newest first). Trusts file for many series, so we ask by series id."""
+        r = await self._get(f"{WWW}/cgi-bin/browse-edgar", action="getcompany", CIK=series_id, type="NPORT-P", dateb="",
+                            owner="include", count="10", output="atom")
+        import re
+        out = []
+        for m in re.finditer(r"<entry>(.*?)</entry>", r.text, flags=re.S):
+            e = m.group(1)
+            acc = re.search(r"<accession-number>([^<]+)", e)
+            filed = re.search(r"<filing-date>([^<]+)", e)
+            href = re.search(r"<filing-href>([^<]+)", e)
+            typ = re.search(r"<filing-type>([^<]+)", e)
+            if acc and href and typ and typ.group(1).startswith("NPORT-P"):
+                d = re.search(r"/data/(\d+)/", href.group(1))
+                out.append({"accession": acc.group(1).strip(), "filed": filed.group(1).strip() if filed else None,
+                            "cik": int(d.group(1)) if d else None, "form": typ.group(1).strip()})
+        return out
+
     # ------------------------------------------------------------------ Form 4
     async def current_feed(self, form: str = "4", count: int = 100) -> str:
         r = await self._get(f"{WWW}/cgi-bin/browse-edgar", action="getcurrent", type=form, company="", dateb="",

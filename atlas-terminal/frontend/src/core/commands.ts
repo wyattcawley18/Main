@@ -19,7 +19,7 @@ export function parseCommand(input: string): ParsedCommand | null {
   const [a, b, ...rest] = tokens;
   if (FN_BY_CODE.has(a)) {
     const def = FN_BY_CODE.get(a)!;
-    if (b && def.needsTicker && !FN_BY_CODE.has(b) && SYMBOL_RE.test(b) && !isSpan(b)) {
+    if (b && (def.needsTicker || def.acceptsTicker) && !FN_BY_CODE.has(b) && SYMBOL_RE.test(b) && !isSpan(b)) {
       return { fn: a, ticker: b, args: rest };
     }
     return { fn: a, args: tokens.slice(1) };
