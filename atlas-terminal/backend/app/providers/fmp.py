@@ -14,8 +14,6 @@ from ..core.ratelimit import DailyQuota, TokenBucket
 
 BASE = "https://financialmodelingprep.com/stable"
 NAME = "FMP"
-# Development sentinel: when the key is injected by an outbound proxy, send it only as a header.
-_PROXY_SENTINEL = "proxy-injected"
 
 
 class FMP:
@@ -33,8 +31,7 @@ class FMP:
     async def _get(self, path: str, **params):
         if not self.key:
             raise MissingKey(NAME, "FMP_API_KEY not set in .env")
-        if self.key != _PROXY_SENTINEL:
-            params["apikey"] = self.key
+        # Key goes in the `apikey` header (supported by FMP), never in the URL, so it can't leak into logs.
         r = await http.get(NAME, f"{BASE}{path}", params=params, headers={"apikey": self.key},
                            bucket=self.bucket, quota=self.quota)
         j = r.json()

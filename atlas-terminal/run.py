@@ -143,16 +143,21 @@ def ensure_env_file(force_setup: bool, no_setup: bool) -> None:
     vals = read_env(env)
     missing = [k for k in KEYS if not vals.get(k[0])]
     interactive = sys.stdin is not None and sys.stdin.isatty()
-    if no_setup or not interactive or not missing or (not force_setup and vals.get("ATLAS_SETUP_DONE") == "1"):
+    if no_setup or not interactive or (not force_setup and (not missing or vals.get("ATLAS_SETUP_DONE") == "1")):
         if missing:
             say("Missing keys: " + ", ".join(k[0] for k in missing) + " - those functions show N/A. Run with --setup to add them.")
         return
-    say("First-run setup: paste each key and press Enter (or just press Enter to skip).")
-    for key, label, url in missing:
+    # --setup asks for every key (so wrong ones can be replaced); first run asks only for missing ones
+    ask = KEYS if force_setup else missing
+    say("Key setup: paste each key and press Enter. Press Enter alone to keep the current value / skip.")
+    for key, label, url in ask:
         print("")
         print(f"  {label}")
         if url:
             print(f"  Get one free at: {url}")
+        if vals.get(key):
+            shown = vals[key] if key == "SEC_USER_AGENT" else f"set, ends in ...{vals[key][-3:]}"
+            print(f"  (currently {shown})")
         try:
             v = input(f"  {key} = ").strip().strip('"').strip("'")
         except EOFError:

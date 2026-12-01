@@ -21,6 +21,9 @@ from .services import userdata
 from .services.live import hub
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# Request URLs can contain API keys (e.g. FRED's api_key parameter): never log them.
+for noisy in ("httpx", "httpcore", "websockets", "urllib3", "yfinance", "peewee"):
+    logging.getLogger(noisy).setLevel(logging.WARNING)
 log = logging.getLogger("atlas")
 
 
