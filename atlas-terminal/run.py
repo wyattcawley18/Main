@@ -69,13 +69,35 @@ def newest_mtime(folder: Path) -> float:
     return m
 
 
+def find_portable_node() -> Path | None:
+    """A Node.js 'Standalone Binary' zip extracted inside this folder (e.g. node-v26.14.0-win-x64\\ or node\\).
+    Useful when Windows blocks the .msi installer (Smart App Control)."""
+    exe = "node.exe" if IS_WIN else "node"
+    candidates = [ROOT / "node"] + sorted(ROOT.glob("node-v*"), reverse=True)
+    for d in candidates:
+        for sub in (d, d / "bin"):
+            if (sub / exe).is_file():
+                return sub
+        # zip extracted into a folder of the same name (node-v..\node-v..\node.exe)
+        if d.is_dir():
+            for inner in d.glob("node-v*"):
+                if (inner / exe).is_file():
+                    return inner
+    return None
+
+
 def check_versions() -> str:
     if sys.version_info < (3, 11):
         die(f"Python 3.11+ required, found {sys.version.split()[0]}. Install from https://www.python.org/downloads/")
+    portable = find_portable_node()
+    if portable:
+        os.environ["PATH"] = str(portable) + os.pathsep + os.environ.get("PATH", "")
+        say(f"Using portable Node.js from {portable.relative_to(ROOT)}")
     node = shutil.which("node")
     npm = shutil.which("npm") or shutil.which("npm.cmd")
     if not node or not npm:
-        die("Node.js 20+ (with npm) is required. Install the LTS from https://nodejs.org/")
+        die("Node.js 20+ (with npm) is required. Install the LTS from https://nodejs.org/ - or, if Windows blocks "
+            "the installer, download the 'Standalone Binary (.zip)' and extract it into this atlas-terminal folder.")
     out = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
     major = int(out.lstrip("v").split(".")[0] or 0)
     if major < 20:
