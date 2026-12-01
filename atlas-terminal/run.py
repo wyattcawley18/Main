@@ -111,6 +111,7 @@ KEYS = [
     ("FMP_API_KEY", "Financial Modeling Prep API key (financials, estimates)", "https://site.financialmodelingprep.com/register"),
     ("FRED_API_KEY", "FRED API key (economic calendar & search)", "https://fredaccount.stlouisfed.org/apikeys"),
     ("COINGECKO_API_KEY", "CoinGecko Demo key (optional, crypto)", "https://www.coingecko.com/en/developers/dashboard"),
+    ("OPENFIGI_API_KEY", "OpenFIGI API key (optional, faster 13F ticker mapping)", "https://www.openfigi.com/api"),
     ("SEC_USER_AGENT", 'SEC contact, your name and email, e.g. "Jane Doe jane@example.com" (required by the SEC)', ""),
 ]
 

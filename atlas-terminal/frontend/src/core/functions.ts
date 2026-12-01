@@ -36,6 +36,8 @@ export const FUNCTIONS: FnDef[] = [
   { code: "WL", name: "Watchlists", category: "TOOLS", needsTicker: false, desc: "Unlimited live watchlists with selectable columns", example: "WL" },
   { code: "PAPER", name: "Paper Trading", category: "TOOLS", needsTicker: false, desc: "SIMULATED brokerage accounts: positions, working orders, fills blotter, activity, journal, performance vs SPY, settings", example: "PAPER" },
   { code: "TICKET", name: "Order Ticket", category: "TOOLS", needsTicker: true, desc: "SIMULATED order entry: market/limit/stop/stop-limit/trailing, DAY/GTC, brackets (OCO), live preview of cost and buying power", example: "AAPL TICKET" },
+  { code: "INST", name: "13F Fund Tracker", category: "TOOLS", needsTicker: false, desc: "Institutional 13F holdings with quarter-over-quarter changes for tracked funds; with a ticker: which tracked funds hold or changed it", example: "INST", args: "[TICKER for reverse lookup]" },
+  { code: "INSD", name: "Insider Feed", category: "TOOLS", needsTicker: false, desc: "Market-wide SEC Form 4 insider transactions: purchases, sales, filters by $ value, your holdings/watchlists, cluster buys, alerts", example: "INSD" },
   { code: "PORT", name: "Portfolio", category: "TOOLS", needsTicker: false, desc: "Positions, cost basis, live and day P&L, allocation, beta, Sharpe, drawdown vs S&P 500", example: "PORT" },
   { code: "ALRT", name: "Alerts", category: "TOOLS", needsTicker: false, desc: "Price / % move alerts with browser notifications", example: "AAPL ALRT" },
   { code: "CORR", name: "Correlation", category: "TOOLS", needsTicker: false, desc: "Correlation matrix of daily returns for a ticker list", example: "CORR AAPL MSFT SPY TLT" },

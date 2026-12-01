@@ -40,7 +40,8 @@ optional — a function whose provider has no key shows `N/A` with the reason in
 | Financial Modeling Prep | Profiles, statements, estimates, price targets, EOD history, movers | 250 calls/day, US only, ≤5 rows per list | https://site.financialmodelingprep.com/register | `FMP_API_KEY` |
 | FRED | Economic release calendar, series search & metadata | 120 calls/min | https://fredaccount.stlouisfed.org/apikeys | `FRED_API_KEY` |
 | CoinGecko (optional) | Crypto monitor | Demo key: 100/min, 10k/month (≈5/min keyless) | https://www.coingecko.com/en/developers/dashboard | `COINGECKO_API_KEY` |
-| SEC EDGAR | Filings, XBRL financials, ticker list | 10 req/s; **requires** your name + email | — | `SEC_USER_AGENT="Your Name you@email.com"` |
+| SEC EDGAR | Filings, XBRL financials, ticker list, 13F holdings (INST), Form 4 insider feed (INSD) | 10 req/s; **requires** your name + email | — | `SEC_USER_AGENT="Your Name you@email.com"` |
+| OpenFIGI (optional key) | CUSIP → ticker mapping for 13F holdings | keyless: 25 req/min × 10 CUSIPs; free key: 250 req/min × 100 CUSIPs | https://www.openfigi.com/api | `OPENFIGI_API_KEY` |
 | US Treasury, Frankfurter (ECB), State Street SPDR files, Yahoo (yfinance) | Yield curve, FX, S&P 500 members/sectors, gap-fill | No key | — | — |
 
 **Tip:** copy the key from the provider's dashboard (not a "sandbox" or "webhook" key) and paste only
@@ -93,6 +94,8 @@ the key itself — no quotes, no spaces. A brand-new FMP key may need its confir
 | CALC | Bond price/YTM/duration/convexity/DV01 and time-value-of-money solver (N, I/Y, PV, PMT, FV) | `CALC` |
 | PAPER | **SIMULATED** paper-trading accounts (cash or margin): positions, working orders, order history, fills blotter with the quote that caused each fill, activity (dividends, splits), trade journal, performance vs SPY, settings | `PAPER` |
 | TICKET | **SIMULATED** order entry: buy / sell / sell short / buy to cover; market, limit, stop, stop-limit, trailing stop ($ or %); DAY/GTC; extended hours (limit only); bracket take-profit + stop-loss (OCO); live preview of price, cost, fees and buying power | `AAPL TICKET` |
+| INST | 13F fund tracker: pick a filer from your list or search EDGAR by name/CIK; latest 13F-HR with amendments applied; issuer, class, CUSIP, ticker (OpenFIGI), value, shares, put/call, discretion, % of portfolio, quarter-over-quarter NEW / ADDED / REDUCED / SOLD OUT / UNCHANGED; any past quarter. With a ticker: which of your tracked funds hold it and how they changed | `INST`, `AAPL INST` |
+| INSD | Market-wide SEC Form 4 insider feed: insider, role, transaction code, shares, price, value, shares owned after, trade and filing dates; filters for purchases only, min $ value, your holdings/watchlists, cluster buys (3+ insiders in 30 days), derivatives; optional alert on large insider buys in stocks you hold | `INSD`, `NVDA INSD` |
 | HELP | Searchable directory of every function with examples (also `F1`) | `HELP` |
 
 ### Paper trading rules (PAPER / TICKET)
@@ -164,7 +167,12 @@ missing-data, stale/negative caching, every provider's error handling, and each 
 * **OPT** quotes are delayed ≥ 15 min. Greeks use Black-Scholes-Merton (European exercise) with each contract's implied volatility, the Treasury yield at that maturity, and the TTM dividend yield (0 if unavailable — stated in the panel). US equity options are American-style, so early-exercise value is not modelled.
 * **PORT risk statistics** are a hypothetical backtest holding today's share counts constant over the period; Sharpe uses the 3-month T-bill as the risk-free rate.
 * **ALRT** alerts are checked every 5 s **only while Atlas Terminal is running**; browser notifications need permission (button in ALRT).
-* **Institutional holders (13F)**: top 10 as published by Yahoo; full 13F lists are not on the free plans.
+* **Institutional holders in OWN** are Yahoo's top 10; **INST** reads the complete 13F filings from SEC EDGAR.
+* **13F (INST)** are quarter-end snapshots filed **up to 45 days later** — positions may have changed since. They cover long US-listed equities, listed options and convertibles only (no shorts, cash, bonds or most non-US holdings). Values before 3 Jan 2023 were reported in thousands of dollars and are converted. Amendments are applied in filing order (RESTATEMENT replaces the report, NEW HOLDINGS adds to it). Some filers (e.g. Vanguard since 2026) file **13F-NT** notices instead, meaning other managers report their holdings — INST says so rather than showing an old quarter as current.
+* **CUSIP → ticker** mapping uses OpenFIGI and is cached forever in SQLite. Without a key a very large filer (Vanguard, BlackRock: 4,000+ positions) takes ~15–20 min to map fully in the background; the largest positions are mapped first, and unmapped rows show "ticker N/A" (CUSIPs with no US listing stay N/A). A free `OPENFIGI_API_KEY` makes this ~10× faster.
+* **`AAPL INST`** searches only the funds in your tracked list; it matches by CUSIP→ticker, or by normalised issuer name when the CUSIP isn't mapped yet (labelled in the "Matched by" column).
+* **INSD** collects Form 4 filings while Atlas Terminal runs: the SEC live feed every 2 minutes plus a backfill of the last 3 business days from SEC daily indexes (~3 requests/s, well inside SEC's 10/s). Coverage starts the first time you run it and grows from there; the SEC publishes each day's index only after the day ends, so today comes from the live feed. Filings that fail to download or parse are counted (hover the coverage line) and never guessed. Values are shares × price as reported; awards, gifts and withholding often have no price and show N/A.
+* **Insider-buy alerts** are off by default; when on, they fire only for open-market purchases (code P) at or above your minimum in symbols held in PORT or a paper account, and only for filings arriving live (not the backfill).
 * **Price targets / estimates** for some small caps are not covered by the FMP free plan — shown as N/A with FMP's reason.
 * **Peer metrics** cost one Finnhub call per peer (60/min); CMP fills in progressively on first load, then is cached for 6 h.
 * **S&P 500 members** come from State Street's daily SPY holdings file; **sectors** from the 11 Select Sector SPDR holdings files (GICS). Both are published once per business day.

@@ -110,6 +110,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .err { color: var(--down); padding: 8px; white-space: pre-wrap; }
 .err .why { color: var(--muted); margin-top: 4px; font-size: 11px; }
+.warn { color: var(--amber, #e0a030); font-size: 11px; }
 .loading { color: var(--muted); padding: 8px; }
 .loading::after { content: "▌"; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }

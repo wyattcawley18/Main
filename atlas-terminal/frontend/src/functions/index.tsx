@@ -39,6 +39,8 @@ const MODULES: Record<string, () => Promise<{ default: ComponentType<FnProps> }>
   CALC: () => import("./CALC"),
   PAPER: () => import("./PAPER"),
   TICKET: () => import("./TICKET"),
+  INST: () => import("./INST"),
+  INSD: () => import("./INSD"),
   HELP: () => Promise.resolve({ default: HELPModule }),
 };
 

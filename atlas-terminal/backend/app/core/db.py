@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS paper_events (
 CREATE TABLE IF NOT EXISTS paper_journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, fill_id INTEGER, order_id INTEGER,
     symbol TEXT, note TEXT NOT NULL, at REAL NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE IF NOT EXISTS cusip_map (
+    cusip TEXT PRIMARY KEY, ticker TEXT, name TEXT, exch TEXT, security_type TEXT, figi TEXT,
+    found INTEGER NOT NULL, mapped_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS cusip_map_ticker ON cusip_map(ticker);
+CREATE TABLE IF NOT EXISTS insider_filings (
+    accession TEXT PRIMARY KEY, path TEXT, filed TEXT, status TEXT NOT NULL, error TEXT, fetched REAL);
+CREATE TABLE IF NOT EXISTS insider_tx (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, accession TEXT NOT NULL, filed TEXT, issuer_cik INTEGER, issuer TEXT,
+    ticker TEXT, owner TEXT, owner_cik INTEGER, roles TEXT, title TEXT, code TEXT, acq_disp TEXT, tx_date TEXT,
+    shares REAL, price REAL, value REAL, owned_after REAL, ownership TEXT, security TEXT, derivative INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS insider_tx_ticker ON insider_tx(ticker, tx_date);
+CREATE INDEX IF NOT EXISTS insider_tx_filed ON insider_tx(filed);
 CREATE TABLE IF NOT EXISTS paper_equity (
     account_id INTEGER NOT NULL, day TEXT NOT NULL, equity REAL NOT NULL, cash REAL NOT NULL,
     complete INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (account_id, day));

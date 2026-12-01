@@ -22,7 +22,7 @@ export function Panel({ index }: { index: number }) {
 
   const def = FN_BY_CODE.get(p.fn);
   const name = symbolName(p.ticker);
-  const showTicker = def?.needsTicker || (p.ticker && (p.fn === "NEWS" || p.fn === "ALRT"));
+  const showTicker = def?.needsTicker || (p.ticker && ["NEWS", "ALRT", "INST", "INSD"].includes(p.fn));
 
   return (
     <div className={`panel ${focused ? "focused" : ""}`} onMouseDown={() => !focused && focus(index)}>

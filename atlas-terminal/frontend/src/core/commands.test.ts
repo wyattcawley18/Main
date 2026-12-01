@@ -11,6 +11,8 @@ describe("parseCommand", () => {
   it("CH span is not a ticker", () => expect(parseCommand("CH 1Y")).toEqual({ fn: "CH", args: ["1Y"] }));
   it("index symbol", () => expect(parseCommand("^GSPC CH")).toEqual({ ticker: "^GSPC", fn: "CH", args: [] }));
   it("garbage", () => expect(parseCommand("hello world foo")).toBeNull());
+  it("13F reverse lookup", () => expect(parseCommand("aapl inst")).toEqual({ ticker: "AAPL", fn: "INST", args: [] }));
+  it("insider feed alone", () => expect(parseCommand("INSD")).toEqual({ fn: "INSD", args: [] }));
 });
 
 describe("fuzzy", () => {

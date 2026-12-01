@@ -6,6 +6,7 @@ from .finnhub import Finnhub
 from .fmp import FMP
 from .frankfurter import Frankfurter
 from .fred import FRED
+from .openfigi import OpenFIGI
 from .sec import SEC
 from .ssga import SSGA
 from .treasury import Treasury
@@ -26,6 +27,7 @@ class Registry:
         self.coingecko = overrides.get("coingecko") or CoinGecko()
         self.fred = overrides.get("fred") or FRED()
         self.ssga = overrides.get("ssga") or SSGA()
+        self.openfigi = overrides.get("openfigi") or OpenFIGI()
         for k, v in overrides.items():
             setattr(self, k, v)
 
@@ -37,6 +39,7 @@ class Registry:
             "Yahoo (yfinance)": True,
             "FRED": bool(self.fred.key),
             "CoinGecko": True,
+            "OpenFIGI": True,
         }
 
 
