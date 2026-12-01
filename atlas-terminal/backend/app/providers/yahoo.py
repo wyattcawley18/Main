@@ -186,16 +186,19 @@ class Yahoo:
         if df is None or df.empty:
             raise NotFound(NAME, f"no price history for {symbol}")
         bars = []
+        intraday = interval[-1] in "mh"
         for ts, row in df.iterrows():
             c = clean(row.get("Close"))
             if c is None:
                 continue
-            bars.append({"t": int(ts.timestamp()), "o": clean(row.get("Open")), "h": clean(row.get("High")),
-                         "l": clean(row.get("Low")), "c": c, "v": clean(row.get("Volume"))})
+            bar = {"t": int(ts.timestamp()), "o": clean(row.get("Open")), "h": clean(row.get("High")),
+                   "l": clean(row.get("Low")), "c": c, "v": clean(row.get("Volume"))}
+            if not intraday:
+                bar["d"] = ts.date().isoformat()  # trading date in the exchange's own timezone (DST-safe)
+            bars.append(bar)
         if not bars:
             raise NotFound(NAME, f"no price history for {symbol}")
         last = datetime.fromtimestamp(bars[-1]["t"], tz=timezone.utc)
-        intraday = interval[-1] in "mh"
         if intraday:
             meta = market_meta(NAME, _ts(md.get("regularMarketTime")) or last, symbol)
         else:
@@ -305,3 +308,92 @@ class Yahoo:
                          "exchange": q.get("fullExchangeName")})
         meta = market_meta(NAME, latest, "")
         return Sourced(rows, meta.with_(note=f"Yahoo predefined screen '{name}' (US, liquid large/mid caps)"))
+
+    # ------------------------------------------------------------------ equity screener (server-side query)
+    @staticmethod
+    def _equity_screen_sync(criteria: dict, size: int, sort_field: str, sort_asc: bool):
+        import yfinance as yf
+        from yfinance import EquityQuery as EQ
+        parts = [EQ("eq", ["region", "us"])]
+
+        def rng(field, lo, hi):
+            if lo is not None and hi is not None:
+                parts.append(EQ("btwn", [field, lo, hi]))
+            elif lo is not None:
+                parts.append(EQ("gte", [field, lo]))
+            elif hi is not None:
+                parts.append(EQ("lte", [field, hi]))
+
+        c = criteria
+        rng("intradaymarketcap", c.get("market_cap_min"), c.get("market_cap_max"))
+        rng("intradayprice", c.get("price_min"), c.get("price_max"))
+        rng("peratio.lasttwelvemonths", c.get("pe_min"), c.get("pe_max"))
+        rng("pricebookratio.quarterly", c.get("pb_min"), c.get("pb_max"))
+        rng("forward_dividend_yield", c.get("div_yield_min"), c.get("div_yield_max"))
+        rng("totalrevenues1yrgrowth.lasttwelvemonths", c.get("rev_growth_min"), c.get("rev_growth_max"))
+        rng("netincomemargin.lasttwelvemonths", c.get("net_margin_min"), None)
+        rng("returnonequity.lasttwelvemonths", c.get("roe_min"), None)
+        rng("beta", c.get("beta_min"), c.get("beta_max"))
+        rng("avgdailyvol3m", c.get("avg_vol_min"), None)
+        rng("intradaypricechange", c.get("chg_pct_min"), c.get("chg_pct_max"))
+        if c.get("sector"):
+            parts.append(EQ("eq", ["sector", c["sector"]]))
+        if c.get("exchange"):
+            parts.append(EQ("is-in", ["exchange", *c["exchange"]]) if isinstance(c["exchange"], list) else EQ("eq", ["exchange", c["exchange"]]))
+        q = EQ("and", parts) if len(parts) > 1 else parts[0]
+        return yf.screen(q, sortField=sort_field, sortAsc=sort_asc, size=size)
+
+    async def equity_screen(self, criteria: dict, size: int = 100, sort_field: str = "intradaymarketcap", sort_asc: bool = False) -> Sourced:
+        j = await self._run(self._equity_screen_sync, criteria, size, sort_field, sort_asc)
+        quotes = (j or {}).get("quotes") or []
+        rows = []
+        for q in quotes:
+            rows.append({"symbol": q.get("symbol"), "name": q.get("longName") or q.get("shortName"),
+                         "last": clean(q.get("regularMarketPrice")), "change_pct": clean(q.get("regularMarketChangePercent")),
+                         "market_cap": clean(q.get("marketCap")), "pe": clean(q.get("trailingPE")), "fwd_pe": clean(q.get("forwardPE")),
+                         "pb": clean(q.get("priceToBook")), "div_yield": clean(q.get("dividendYield")),
+                         "volume": clean(q.get("regularMarketVolume")), "avg_volume_3m": clean(q.get("averageDailyVolume3Month")),
+                         "ret_52w": clean(q.get("fiftyTwoWeekChangePercent")), "eps_ttm": clean(q.get("epsTrailingTwelveMonths")),
+                         "exchange": q.get("fullExchangeName"), "as_of": _ts(q.get("regularMarketTime"))})
+        latest = max((r["as_of"] for r in rows if r["as_of"]), default=None)
+        for r in rows:
+            r["as_of"] = iso(r["as_of"])
+        meta = market_meta(NAME, latest, "").with_(note=f"Yahoo equity screen · {(j or {}).get('total', len(rows))} total matches")
+        return Sourced({"rows": rows, "total": (j or {}).get("total")}, meta)
+
+    # ------------------------------------------------------------------ options
+    @staticmethod
+    def _expirations_sync(symbol: str):
+        import yfinance as yf
+        return list(yf.Ticker(symbol).options or [])
+
+    async def option_expirations(self, symbol: str) -> Sourced:
+        exps = await self._run(self._expirations_sync, symbol)
+        if not exps:
+            raise NotFound(NAME, f"no listed options for {symbol}")
+        return Sourced(exps, Meta(source=NAME, fetched_at=iso(utcnow()), freshness="DELAYED", note="Listed expirations"))
+
+    @staticmethod
+    def _chain_sync(symbol: str, exp: str):
+        import yfinance as yf
+        ch = yf.Ticker(symbol).option_chain(exp)
+
+        def recs(df):
+            out = []
+            for r in df.to_dict("records"):
+                lt = r.get("lastTradeDate")
+                out.append({"contract": r.get("contractSymbol"), "strike": clean(r.get("strike")), "last": clean(r.get("lastPrice")),
+                            "bid": clean(r.get("bid")), "ask": clean(r.get("ask")), "change": clean(r.get("change")),
+                            "volume": clean(r.get("volume")), "oi": clean(r.get("openInterest")), "iv": clean(r.get("impliedVolatility")),
+                            "itm": bool(r.get("inTheMoney")), "last_trade": lt.isoformat() if hasattr(lt, "isoformat") else None})
+            return out
+        return recs(ch.calls), recs(ch.puts)
+
+    async def option_chain(self, symbol: str, exp: str) -> Sourced:
+        calls, puts = await self._run(self._chain_sync, symbol, exp)
+        if not calls and not puts:
+            raise NotFound(NAME, f"empty option chain for {symbol} {exp}")
+        latest = max((r["last_trade"] for r in calls + puts if r["last_trade"]), default=None)
+        as_of = datetime.fromisoformat(latest) if latest else None
+        meta = market_meta(NAME, as_of, symbol, declared_delay_min=15).with_(note="Option quotes delayed ≥15 min (OPRA via Yahoo)")
+        return Sourced({"calls": calls, "puts": puts}, meta)

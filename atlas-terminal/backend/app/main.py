@@ -16,7 +16,7 @@ from .config import APP_NAME, ROOT, settings
 from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
-from .routers import company, equity, market, markets, user
+from .routers import company, equity, market, markets, tools, user
 from .services import userdata
 from .services.live import hub
 
@@ -30,6 +30,11 @@ async def lifespan(app: FastAPI):
     await userdata.ensure_default_watchlist()
     for fn in _startup_hooks:
         await fn()
+    from .services.tools import alert_engine
+    await alert_engine.reload()
+    alert_engine.broadcast = hub.broadcast_all
+    if alert_engine not in hub.listeners:
+        hub.listeners.append(alert_engine)
     hub.start()
     from .services.monitors import warm
     warm_task = asyncio.create_task(warm() if not os.getenv("ATLAS_NO_WARM") else asyncio.sleep(0))
@@ -58,11 +63,14 @@ async def data_unavailable(request: Request, exc: DataUnavailable):
 
 
 @app.exception_handler(ValueError)
-async def bad_value(_: Request, exc: ValueError):
-    return JSONResponse(status_code=400, content={"error": {"reason": str(exc)}})
+async def bad_value(request: Request, exc: ValueError):
+    content = {"error": {"reason": str(exc)}}
+    if request.headers.get("x-atlas-client") == "1":
+        return JSONResponse(status_code=200, content={**content, "status": 400})
+    return JSONResponse(status_code=400, content=content)
 
 
-for r in (market.router, company.router, equity.router, markets.router, user.router):
+for r in (market.router, company.router, equity.router, markets.router, tools.router, user.router):
     app.include_router(r)
 
 

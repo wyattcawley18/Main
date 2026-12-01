@@ -3,6 +3,7 @@ import { useApi, useLiveStatus } from "../core/hooks";
 import { cls, fmt, fmtPct, metaTip } from "../core/format";
 import { useStore, type LayoutCount } from "../core/store";
 import type { Meta, QuoteEntry } from "../core/types";
+import { LayoutMenu } from "./LayoutMenu";
 import { Logo } from "./Logo";
 
 interface StatusResp {
@@ -91,6 +92,7 @@ export function TopBar({ appName }: { appName: string }) {
             {n}
           </button>
         ))}
+        <LayoutMenu />
         <button className="btn sm" onClick={() => setPalette(true)} data-tip="Command palette (Ctrl+K)">
           ⌘K
         </button>

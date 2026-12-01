@@ -92,6 +92,10 @@ class Hub:
         except Exception:
             self.disconnect(ws)
 
+    async def broadcast_all(self, payload: dict) -> None:
+        for ws in list(self.clients):
+            await self._send(ws, payload)
+
     async def broadcast_quotes(self, quotes: dict[str, dict]) -> None:
         for ws, subs in list(self.clients.items()):
             mine = {s: q for s, q in quotes.items() if s in subs}

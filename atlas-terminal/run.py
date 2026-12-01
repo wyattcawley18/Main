@@ -5,7 +5,8 @@
 2. creates .venv and installs backend requirements (re-installs only when requirements change)
 3. installs frontend packages and builds the UI (re-builds only when sources change)
 4. starts the server and opens the browser
-Flags: --no-browser, --port N, --rebuild, --dev (Vite hot reload on :5173 alongside the API)
+Flags: --setup (re-run the API key prompts), --no-setup, --no-browser, --port N, --rebuild,
+       --dev (Vite hot reload on :5173 alongside the API)
 """
 from __future__ import annotations
 
@@ -33,6 +34,12 @@ NAME = BRAND.get("app_name", "Atlas Terminal")
 
 def say(msg: str) -> None:
     print(f"[{NAME}] {msg}", flush=True)
+
+
+try:  # never crash on legacy Windows consoles that can't print some characters
+    sys.stdout.reconfigure(errors="replace")
+except Exception:
+    pass
 
 
 def die(msg: str) -> None:
@@ -73,28 +80,80 @@ def check_versions() -> str:
     major = int(out.lstrip("v").split(".")[0] or 0)
     if major < 20:
         die(f"Node 20+ required, found {out}. Install the LTS from https://nodejs.org/")
-    say(f"Python {sys.version.split()[0]} · Node {out}")
+    say(f"Python {sys.version.split()[0]} / Node {out}")
     return npm
 
 
-def ensure_env_file() -> None:
+KEYS = [
+    ("FINNHUB_API_KEY", "Finnhub API key (quotes, news, insiders)", "https://finnhub.io/register"),
+    ("FMP_API_KEY", "Financial Modeling Prep API key (financials, estimates)", "https://site.financialmodelingprep.com/register"),
+    ("FRED_API_KEY", "FRED API key (economic calendar & search)", "https://fredaccount.stlouisfed.org/apikeys"),
+    ("COINGECKO_API_KEY", "CoinGecko Demo key (optional, crypto)", "https://www.coingecko.com/en/developers/dashboard"),
+    ("SEC_USER_AGENT", 'SEC contact, your name and email, e.g. "Jane Doe jane@example.com" (required by the SEC)', ""),
+]
+
+
+def read_env(path: Path) -> dict:
+    vals = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            vals[k.strip()] = v.strip().strip('"').strip("'")
+    return vals
+
+
+def write_env_value(path: Path, key: str, value: str) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        if line.split("=", 1)[0].strip() == key and not line.lstrip().startswith("#"):
+            lines[i] = f"{key}={value}"
+            break
+    else:
+        lines.append(f"{key}={value}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def ensure_env_file(force_setup: bool, no_setup: bool) -> None:
     env = ROOT / ".env"
     if not env.exists():
         shutil.copy(ROOT / ".env.example", env)
-        say("Created .env from .env.example — add your API keys there (see README). Starting anyway;")
-        say("functions whose provider has no key will show N/A with the reason.")
+        say("Created .env (your private settings file; it is never uploaded).")
+    vals = read_env(env)
+    missing = [k for k in KEYS if not vals.get(k[0])]
+    interactive = sys.stdin is not None and sys.stdin.isatty()
+    if no_setup or not interactive or not missing or (not force_setup and vals.get("ATLAS_SETUP_DONE") == "1"):
+        if missing:
+            say("Missing keys: " + ", ".join(k[0] for k in missing) + " - those functions show N/A. Run with --setup to add them.")
+        return
+    say("First-run setup: paste each key and press Enter (or just press Enter to skip).")
+    for key, label, url in missing:
+        print("")
+        print(f"  {label}")
+        if url:
+            print(f"  Get one free at: {url}")
+        try:
+            v = input(f"  {key} = ").strip().strip('"').strip("'")
+        except EOFError:
+            break
+        if v:
+            if key == "SEC_USER_AGENT" and "@" not in v:
+                print("  (needs an email address - skipped; SEC filings will show N/A)")
+                continue
+            write_env_value(env, key, v)
+    write_env_value(env, "ATLAS_SETUP_DONE", "1")
+    say("Saved to .env. You can edit that file any time, or run again with --setup.")
 
 
 def ensure_backend() -> None:
     py = venv_python()
     if not py.exists():
-        say("Creating Python virtual environment (.venv)…")
+        say("Creating Python virtual environment (.venv)...")
         venv.EnvBuilder(with_pip=True).create(VENV)
     req = BACKEND / "requirements.txt"
     stamp = VENV / ".requirements.sha256"
     want = digest(req)
     if not stamp.exists() or stamp.read_text() != want:
-        say("Installing backend packages (first run takes a minute)…")
+        say("Installing backend packages (first run takes a minute)...")
         r = subprocess.run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", str(req)])
         if r.returncode:
             die("pip install failed (see output above)")
@@ -106,7 +165,7 @@ def ensure_frontend(npm: str, force: bool) -> None:
     stamp = FRONTEND / "node_modules" / ".atlas-lock.sha256"
     want = digest(FRONTEND / "package.json", lock)
     if not stamp.exists() or stamp.read_text() != want:
-        say("Installing frontend packages…")
+        say("Installing frontend packages...")
         cmd = [npm, "ci" if lock.exists() else "install", "--no-audit", "--no-fund"]
         if subprocess.run(cmd, cwd=FRONTEND, shell=IS_WIN).returncode:
             die("npm install failed (see output above)")
@@ -114,7 +173,7 @@ def ensure_frontend(npm: str, force: bool) -> None:
     index = FRONTEND / "dist" / "index.html"
     src_m = max(newest_mtime(FRONTEND / "src"), (FRONTEND / "index.html").stat().st_mtime)
     if force or not index.exists() or index.stat().st_mtime < src_m:
-        say("Building the UI…")
+        say("Building the UI...")
         if subprocess.run([npm, "run", "build"], cwd=FRONTEND, shell=IS_WIN).returncode:
             die("frontend build failed (see output above)")
 
@@ -130,12 +189,12 @@ def main() -> None:
     if "--port" in args:
         port = int(args[args.index("--port") + 1])
     npm = check_versions()
-    ensure_env_file()
+    ensure_env_file("--setup" in args, "--no-setup" in args)
     ensure_backend()
     if "--dev" not in args:
         ensure_frontend(npm, "--rebuild" in args)
     if not port_free(port):
-        die(f"Port {port} is already in use — is {NAME} already running? Use --port to pick another.")
+        die(f"Port {port} is already in use - is {NAME} already running? Use --port to pick another.")
 
     env = {**os.environ, "ATLAS_PORT": str(port), "PYTHONUNBUFFERED": "1"}
     say(f"Starting server on http://localhost:{port}  (Ctrl+C to stop)")
@@ -153,13 +212,13 @@ def main() -> None:
             if server.poll() is not None:
                 die("server exited during startup (see output above)")
             time.sleep(0.25)
-    say(f"Ready → {url}")
+    say(f"Ready: {url}  (this window must stay open; press Ctrl+C to stop)")
     if "--no-browser" not in args:
         webbrowser.open(url)
     try:
         server.wait()
     except KeyboardInterrupt:
-        say("Stopping…")
+        say("Stopping...")
     finally:
         for p in procs:
             if p.poll() is None:

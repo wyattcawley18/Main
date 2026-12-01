@@ -31,6 +31,12 @@ const MODULES: Record<string, () => Promise<{ default: ComponentType<FnProps> }>
   CRYPTO: () => import("./CRYPTO"),
   ECO: () => import("./ECO"),
   CAL: () => import("./CAL"),
+  SCR: () => import("./SCR"),
+  PORT: () => import("./PORT"),
+  ALRT: () => import("./ALRT"),
+  OPT: () => import("./OPT"),
+  CORR: () => import("./CORR"),
+  CALC: () => import("./CALC"),
   HELP: () => Promise.resolve({ default: HELPModule }),
 };
 

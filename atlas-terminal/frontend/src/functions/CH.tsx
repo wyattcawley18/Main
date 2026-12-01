@@ -56,7 +56,7 @@ function saveJSON(k: string, v: unknown) {
 
 function toTime(b: Bar, intraday: boolean, off: number): Time {
   if (intraday) return (b.t + off) as UTCTimestamp;
-  return new Date((b.t + off) * 1000).toISOString().slice(0, 10) as Time;
+  return (b.d ?? new Date(b.t * 1000).toISOString().slice(0, 10)) as Time;
 }
 
 export default function CH({ ticker, args, panel }: FnProps) {

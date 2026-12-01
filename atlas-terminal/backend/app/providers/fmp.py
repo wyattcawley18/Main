@@ -79,7 +79,7 @@ class FMP:
         bars = []
         for r in sorted(rows, key=lambda r: r["date"]):
             t = int(datetime.fromisoformat(r["date"]).replace(tzinfo=timezone.utc).timestamp())
-            bars.append({"t": t, "o": r.get("open"), "h": r.get("high"), "l": r.get("low"),
+            bars.append({"t": t, "d": r["date"][:10], "o": r.get("open"), "h": r.get("high"), "l": r.get("low"),
                          "c": r.get("close"), "v": r.get("volume")})
         return Sourced({"interval": "1d", "bars": bars}, eod_meta(NAME, as_of=max(r["date"] for r in rows)))
 

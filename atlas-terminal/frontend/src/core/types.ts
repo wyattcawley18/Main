@@ -61,6 +61,8 @@ export interface QuoteEntry {
 
 export interface Bar {
   t: number;
+  /** trading date (exchange timezone) for daily bars */
+  d?: string;
   o: number | null;
   h: number | null;
   l: number | null;

@@ -3,6 +3,7 @@ import { api } from "./core/api";
 import { loadSymbols } from "./core/hooks";
 import { live } from "./core/live";
 import { useStore } from "./core/store";
+import { AlertToaster } from "./components/AlertToaster";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { Palette } from "./components/Palette";
 import { panelInputs } from "./components/Panel";
@@ -29,7 +30,7 @@ export function App() {
       import("./functions/Q");
       import("./functions/CH");
       import("./functions/WL");
-      for (const m of ["FIN", "EST", "CMP", "NEWS", "FIL", "OWN", "DIV", "WM", "MOV", "HEAT", "FX", "CRV", "CMDTY", "CRYPTO", "ECO", "CAL"]) import(`./functions/${m}.tsx`);
+      for (const m of ["FIN", "EST", "CMP", "NEWS", "FIL", "OWN", "DIV", "WM", "MOV", "HEAT", "FX", "CRV", "CMDTY", "CRYPTO", "ECO", "CAL", "SCR", "PORT", "ALRT", "OPT", "CORR", "CALC"]) import(`./functions/${m}.tsx`);
     });
   }, []);
 
@@ -87,6 +88,7 @@ export function App() {
       <Palette />
       <HelpOverlay />
       <TooltipLayer />
+      <AlertToaster />
     </div>
   );
 }
