@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ColorType, LineSeries, createChart, type Time } from "lightweight-charts";
+import { chartColors } from "../core/chartTheme";
 import { api, ApiError } from "../core/api";
 import { useApi } from "../core/hooks";
 import { cls, fmt, fmtPct, metaTip } from "../core/format";
@@ -58,10 +59,10 @@ export default function ECO({ args }: FnProps) {
     if (!s || !chartEl.current) return;
     const c = createChart(chartEl.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#000" }, textColor: "#8a949e", fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
-      grid: { vertLines: { color: "#11161b" }, horzLines: { color: "#11161b" } },
-      rightPriceScale: { borderColor: "#222a33" },
-      timeScale: { borderColor: "#222a33" },
+      layout: { background: { type: ColorType.Solid, color: chartColors().bg }, textColor: chartColors().text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
+      grid: { vertLines: { color: chartColors().grid }, horzLines: { color: chartColors().grid } },
+      rightPriceScale: { borderColor: chartColors().border },
+      timeScale: { borderColor: chartColors().border },
     });
     const l = c.addSeries(LineSeries, { color: "#ffa62b", lineWidth: 2, title: s.id });
     l.setData(s.observations.map((o) => ({ time: o.date as Time, value: o.value })));

@@ -14,6 +14,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import { chartColors } from "../core/chartTheme";
 import { api, ApiError } from "../core/api";
 import { isSpan } from "../core/commands";
 import { fmt, fmtInt, fmtPct, metaTip } from "../core/format";
@@ -134,11 +135,11 @@ export default function CH({ ticker, args, panel }: FnProps) {
     const off = main.data.gmtoffset || 0;
     const chart = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#000000" }, textColor: C.text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11, panes: { separatorColor: "#222a33" } },
-      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
+      layout: { background: { type: ColorType.Solid, color: chartColors().bg }, textColor: chartColors().text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11, panes: { separatorColor: chartColors().border } },
+      grid: { vertLines: { color: chartColors().grid }, horzLines: { color: chartColors().grid } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#222a33" },
-      timeScale: { borderColor: "#222a33", timeVisible: intraday, secondsVisible: false, rightOffset: 3 },
+      rightPriceScale: { borderColor: chartColors().border },
+      timeScale: { borderColor: chartColors().border, timeVisible: intraday, secondsVisible: false, rightOffset: 3 },
     });
     chartRef.current = chart;
     const bars = main.data.bars;

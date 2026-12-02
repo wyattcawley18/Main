@@ -42,12 +42,12 @@ export function PayoffChart({ grid, expiry, today, spot, breakevens, height = 26
         onMouseLeave={() => setHover(null)}>
         {yt.map((v) => (
           <g key={`y${v}`}>
-            <line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? "#5a6470" : "#1a2027"} />
-            <text x={pad.l - 4} y={y(v) + 3} textAnchor="end" fontSize={10} fill="#8a949e">{fmt(v, 0)}</text>
+            <line x1={pad.l} x2={w - pad.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? "var(--line-2)" : "var(--chart-grid)"} />
+            <text x={pad.l - 4} y={y(v) + 3} textAnchor="end" fontSize={10} fill="var(--muted)">{fmt(v, 0)}</text>
           </g>
         ))}
         {xt.map((v) => (
-          <text key={`x${v}`} x={x(v)} y={height - 8} textAnchor="middle" fontSize={10} fill="#8a949e">{fmt(v, v % 1 ? 1 : 0)}</text>
+          <text key={`x${v}`} x={x(v)} y={height - 8} textAnchor="middle" fontSize={10} fill="var(--muted)">{fmt(v, v % 1 ? 1 : 0)}</text>
         ))}
         {expiry && (
           <>
@@ -56,12 +56,12 @@ export function PayoffChart({ grid, expiry, today, spot, breakevens, height = 26
           </>
         )}
         {today && <path d={path(today)} fill="none" stroke="#4fb3ff" strokeWidth={1.3} strokeDasharray="5 3" />}
-        <line x1={x(spot)} x2={x(spot)} y1={pad.t} y2={height - pad.b} stroke="#8a949e" strokeDasharray="2 3" />
-        <text x={x(spot) + 3} y={pad.t + 9} fontSize={10} fill="#c9d1d9">spot {fmt(spot)}</text>
+        <line x1={x(spot)} x2={x(spot)} y1={pad.t} y2={height - pad.b} stroke="var(--muted)" strokeDasharray="2 3" />
+        <text x={x(spot) + 3} y={pad.t + 9} fontSize={10} fill="var(--label)">spot {fmt(spot)}</text>
         {(breakevens ?? []).map((b) => (
           <g key={`be${b}`}>
-            <circle cx={x(b)} cy={y(0)} r={3} fill="#c9d1d9" />
-            <text x={x(b)} y={y(0) - 6} textAnchor="middle" fontSize={9} fill="#c9d1d9">BE {fmt(b)}</text>
+            <circle cx={x(b)} cy={y(0)} r={3} fill="var(--label)" />
+            <text x={x(b)} y={y(0) - 6} textAnchor="middle" fontSize={9} fill="var(--label)">BE {fmt(b)}</text>
           </g>
         ))}
         {i != null && i >= 0 && (

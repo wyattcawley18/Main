@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ColorType, LineSeries, createChart, type Time } from "lightweight-charts";
+import { chartColors } from "../core/chartTheme";
 import { post } from "../core/api";
 import { cls, fmt, fmtChg } from "../core/format";
 import { DataTable, type Col } from "../components/DataTable";
@@ -194,9 +195,9 @@ function EquityChart({ curve, bench, label, benchLabel }: { curve: [string, numb
     if (!host.current) return;
     const c = createChart(host.current, {
       height: 260, autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#000" }, textColor: "#8a949e", fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
-      grid: { vertLines: { color: "#11161b" }, horzLines: { color: "#11161b" } },
-      rightPriceScale: { borderColor: "#222a33" }, timeScale: { borderColor: "#222a33" },
+      layout: { background: { type: ColorType.Solid, color: chartColors().bg }, textColor: chartColors().text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
+      grid: { vertLines: { color: chartColors().grid }, horzLines: { color: chartColors().grid } },
+      rightPriceScale: { borderColor: chartColors().border }, timeScale: { borderColor: chartColors().border },
     });
     c.addSeries(LineSeries, { color: "#ffa62b", lineWidth: 2, title: `${label} (SIMULATED)` }).setData(curve.map(([d, v]) => ({ time: d as Time, value: v })));
     if (bench) c.addSeries(LineSeries, { color: "#8a949e", lineWidth: 1, title: benchLabel }).setData(bench.map(([d, v]) => ({ time: d as Time, value: v })));

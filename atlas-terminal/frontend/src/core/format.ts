@@ -1,11 +1,13 @@
 import type { Field, Meta } from "./types";
+import { getPrefs, numberLocale, tzOption } from "./prefs";
 
 const nfCache = new Map<string, Intl.NumberFormat>();
 function nf(min: number, max: number): Intl.NumberFormat {
-  const k = `${min}:${max}`;
+  const { locale, grouping } = numberLocale(getPrefs().numberFormat);
+  const k = `${locale}:${grouping}:${min}:${max}`;
   let f = nfCache.get(k);
   if (!f) {
-    f = new Intl.NumberFormat("en-US", { minimumFractionDigits: min, maximumFractionDigits: max });
+    f = new Intl.NumberFormat(locale, { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: grouping });
     nfCache.set(k, f);
   }
   return f;
@@ -55,18 +57,20 @@ export function fmtTime(iso?: string | null, withDate = false): string {
   if (!iso) return "N/A";
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
-  const today = new Date();
-  const sameDay = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const timeZone = tzOption(getPrefs().timeZone);
+  const day = (x: Date) => x.toLocaleDateString("en-CA", { timeZone });
+  const sameDay = day(d) === day(new Date());
+  const time = d.toLocaleTimeString("en-GB", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone });
   if (sameDay && !withDate) return time;
-  return `${d.toLocaleDateString("en-CA")} ${time.slice(0, 5)}`;
+  return `${day(d)} ${time.slice(0, 5)}`;
 }
 
 export function fmtDate(iso?: string | number | null): string {
   if (iso === null || iso === undefined || iso === "") return "N/A";
+  if (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;   // a calendar date has no time zone
   const d = typeof iso === "number" ? new Date(iso * 1000) : new Date(iso);
   if (isNaN(d.getTime())) return String(iso);
-  return d.toLocaleDateString("en-CA");
+  return d.toLocaleDateString("en-CA", { timeZone: tzOption(getPrefs().timeZone) });
 }
 
 export function freshLabel(fr?: string, dm?: number | null): string {

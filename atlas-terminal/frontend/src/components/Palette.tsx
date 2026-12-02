@@ -79,7 +79,7 @@ export function Palette() {
     const cmdRuns: Action[] = sugg.list.map((s) => ({
       key: (q.slice(0, sugg.tokenStart) + s.key).toUpperCase(),
       desc: s.desc,
-      tail: s.kind === "fn" ? "run function" : s.kind === "sym" ? "load ticker" : "span",
+      tail: s.kind === "fn" ? "run function" : s.kind === "sym" ? "load ticker" : s.kind === "alias" ? "run alias" : "span",
       run: () => {
         const err = run(focused, q.slice(0, sugg.tokenStart) + s.key);
         if (err) throw new Error(err);

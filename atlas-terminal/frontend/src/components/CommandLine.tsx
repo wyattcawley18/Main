@@ -4,9 +4,10 @@ import { score, searchSymbols } from "../core/fuzzy";
 import { useSymbols } from "../core/hooks";
 import { parseCommand } from "../core/commands";
 import { useStore } from "../core/store";
+import { usePrefs } from "../core/prefs";
 
 export interface Suggestion {
-  kind: "fn" | "sym" | "span";
+  kind: "fn" | "sym" | "span" | "alias";
   key: string;
   desc: string;
   tail?: string;
@@ -16,6 +17,7 @@ const SPAN_SUGGEST = ["1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX"];
 
 export function useSuggestions(text: string, limit = 10): { list: Suggestion[]; tokenStart: number } {
   const { rows } = useSymbols();
+  const aliases = usePrefs((s) => s.prefs.aliases);
   return useMemo(() => {
     const tokens = text.toUpperCase().split(/\s+/);
     const cur = tokens[tokens.length - 1] || "";
@@ -32,6 +34,9 @@ export function useSuggestions(text: string, limit = 10): { list: Suggestion[]; 
       searchSymbols(rows, q, n).map((r) => ({ kind: "sym", key: r.s, desc: r.n, tail: r.x }));
 
     if (prev.length === 0) {
+      const al: Suggestion[] = aliases.filter((a) => a.name.startsWith(cur)).map((a) => ({ kind: "alias", key: a.name,
+        desc: a.kind === "layout" ? `alias → layout “${a.value}”` : `alias → ${a.value}`, tail: "ALIAS" }));
+      if (al.length) return { list: al.slice(0, limit), tokenStart };
       const fns = fnMatches(cur).filter((s) => s.key.startsWith(cur) || cur.length > 2);
       const syms = symMatches(cur);
       const exactFn = fns.filter((s) => s.key === cur);
@@ -180,7 +185,7 @@ export const CommandLine = forwardRef<CommandLineHandle, { panel: number; placeh
               onMouseDown={(e) => {
                 e.preventDefault();
                 const next = complete(s);
-                if (s.kind === "fn") execute(next);
+                if (s.kind === "fn" || s.kind === "alias") execute(next);
                 else inputRef.current?.focus();
               }}
             >

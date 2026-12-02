@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { FN_BY_CODE } from "./functions";
 import { parseCommand } from "./commands";
+import { getPrefs, pushRecent, resolveAlias } from "./prefs";
+import { api } from "./api";
 
 export type LinkColor = "R" | "G" | "B" | "Y" | null;
 export const LINK_COLORS: LinkColor[] = [null, "R", "G", "B", "Y"];
@@ -33,6 +35,7 @@ interface State {
   sizes: Record<string, number[]>;
   palette: boolean;
   help: boolean;
+  recent: string[];
   setCount: (c: LayoutCount) => void;
   focus: (i: number) => void;
   run: (panel: number, command: string) => string | null;
@@ -75,7 +78,7 @@ function load(): Partial<State> {
     const s = JSON.parse(raw);
     const base = makePanels();
     const panels = base.map((p, i) => ({ ...p, ...(s.panels?.[i] || {}), id: i, back: [] as View[] }));
-    return { count: s.count || 4, panels, decimals: s.decimals ?? 2, sizes: s.sizes || {} };
+    return { count: s.count || 4, panels, decimals: s.decimals ?? 2, sizes: s.sizes || {}, recent: Array.isArray(s.recent) ? s.recent.slice(0, 15) : [] };
   } catch {
     return {};
   }
@@ -90,6 +93,7 @@ function persist(st: State) {
         decimals: st.decimals,
         sizes: st.sizes,
         panels: st.panels.map((p) => ({ ticker: p.ticker, fn: p.fn, args: p.args, link: p.link, history: p.history.slice(-50) })),
+        recent: st.recent,
       }),
     );
   } catch {
@@ -105,12 +109,33 @@ export const useStore = create<State>((set, get) => ({
   sizes: {},
   palette: false,
   help: false,
+  recent: [],
   ...load(),
 
   setCount: (c) => set((s) => ({ count: c, focused: Math.min(s.focused, c - 1) })),
   focus: (i) => set((s) => ({ focused: Math.max(0, Math.min(i, s.count - 1)) })),
 
   run: (panel, command) => {
+    const alias = resolveAlias(command, getPrefs().aliases);
+    if (alias) {
+      if (alias.kind === "layout") {
+        api<{ layouts: { name: string; layout: WorkspaceSnapshot }[] }>("/api/layouts")
+          .then((r) => {
+            const l = r.layouts.find((x) => x.name.toLowerCase() === alias.name.toLowerCase());
+            if (l) get().restore(l.layout);
+            else window.dispatchEvent(new CustomEvent("atlas-toast", { detail: `Alias layout “${alias.name}” is not saved any more` }));
+          })
+          .catch(() => {});
+        return null;
+      }
+      // command alias: one command per panel, starting with this one
+      const n = get().count;
+      for (let i = 0; i < alias.commands.length; i++) {
+        const err = get().run((panel + i) % n, alias.commands[i]);
+        if (err) return `${command.trim().toUpperCase()}: ${err}`;
+      }
+      return null;
+    }
     const cmd = parseCommand(command);
     if (!cmd) return `Unrecognized command: ${command.trim().toUpperCase()}`;
     const p = get().panels[panel];
@@ -137,6 +162,7 @@ export const useStore = create<State>((set, get) => ({
         args: view.args ?? (view.fn && view.fn !== src.fn ? [] : src.args),
       };
       const changedTicker = next.ticker !== src.ticker;
+      const recent = next.ticker && (changedTicker || !s.recent.length) ? pushRecent(s.recent, next.ticker) : s.recent;
       const panels = s.panels.map((p, i) => {
         if (i === panel) {
           const same = p.ticker === next.ticker && p.fn === next.fn && p.args.join(" ") === next.args.join(" ");
@@ -148,7 +174,7 @@ export const useStore = create<State>((set, get) => ({
         }
         return p;
       });
-      return { panels };
+      return { panels, recent };
     });
   },
 

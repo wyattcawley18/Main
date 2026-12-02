@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ColorType, LineSeries, createChart, type Time } from "lightweight-charts";
+import { chartColors } from "../core/chartTheme";
 import { del, invalidate, patch, post } from "../core/api";
 import { useApi } from "../core/hooks";
 import { cls, fmt, fmtChg, fmtPct, fmtTime } from "../core/format";
@@ -419,10 +420,10 @@ function Performance({ base, tick }: { base: string; tick: number }) {
     if (!el.current || pts.length === 0) return;
     const c = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#000" }, textColor: "#8a949e", fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
-      grid: { vertLines: { color: "#11161b" }, horzLines: { color: "#11161b" } },
-      rightPriceScale: { borderColor: "#222a33" },
-      timeScale: { borderColor: "#222a33" },
+      layout: { background: { type: ColorType.Solid, color: chartColors().bg }, textColor: chartColors().text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
+      grid: { vertLines: { color: chartColors().grid }, horzLines: { color: chartColors().grid } },
+      rightPriceScale: { borderColor: chartColors().border },
+      timeScale: { borderColor: chartColors().border },
     });
     c.addSeries(LineSeries, { color: "#ffa62b", lineWidth: 2, title: "Account (SIMULATED)" }).setData(pts.filter((p) => p.equity_index != null).map((p) => ({ time: p.day as Time, value: p.equity_index })));
     c.addSeries(LineSeries, { color: "#8a949e", lineWidth: 1, title: "SPY" }).setData(pts.filter((p) => p.spy_index != null).map((p) => ({ time: p.day as Time, value: p.spy_index })));

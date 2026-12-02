@@ -4,6 +4,7 @@ import { cls, fmt, fmtPct, metaTip } from "../core/format";
 import { useStore, type LayoutCount } from "../core/store";
 import type { Meta, QuoteEntry } from "../core/types";
 import { LayoutMenu } from "./LayoutMenu";
+import { tzOption, usePrefs } from "../core/prefs";
 import { Logo } from "./Logo";
 
 interface StatusResp {
@@ -23,7 +24,30 @@ function useNow(ms = 1000) {
   return now;
 }
 
-export function TopBar({ appName }: { appName: string }) {
+function RecentMenu() {
+  const [open, setOpen] = useState(false);
+  const recent = useStore((s) => s.recent);
+  const focused = useStore((s) => s.focused);
+  const setTicker = useStore((s) => s.setTicker);
+  return (
+    <div style={{ position: "relative" }} onMouseLeave={() => setOpen(false)}>
+      <button className="btn sm" onClick={() => setOpen((o) => !o)} data-tip="Recently used tickers — click to load one in the focused panel">RECENT ▾</button>
+      {open && (
+        <div className="suggest" style={{ right: 0, left: "auto", minWidth: 160 }}>
+          {recent.length === 0 && <div className="muted" style={{ padding: "2px 6px" }}>No tickers yet</div>}
+          {recent.map((t) => (
+            <div key={t} className="suggest-row" onMouseDown={(e) => { e.preventDefault(); setTicker(focused, t); setOpen(false); }}>
+              <span className="k">{t}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TopBar({ appName, logo }: { appName: string; logo?: string | null }) {
+  const tz = usePrefs((s) => s.prefs.timeZone);
   const now = useNow();
   const status = useApi<StatusResp>("/api/status", 20000);
   const tape = useApi<{ items: (QuoteEntry & { symbol: string; label: string })[] }>("/api/tape", 20000);
@@ -45,12 +69,12 @@ export function TopBar({ appName }: { appName: string }) {
   return (
     <div className="topbar">
       <div className="brand" data-tip={`${appName}\nPress F1 or type HELP for the function directory`}>
-        <Logo />
+        <Logo src={logo} />
         {appName.toUpperCase()}
       </div>
       <div className="clocks">
-        <span className="clock-main" data-tip={`Local time ${now.toString()}`}>
-          {now.toLocaleTimeString("en-GB")}
+        <span className="clock-main" data-tip={`${tz === "local" ? "Local time" : tz} — change in SET\n${now.toString()}`}>
+          {now.toLocaleTimeString("en-GB", { timeZone: tzOption(tz) })}{tz !== "local" ? ` ${tz.split("/").pop()!.replace("_", " ")}` : ""}
         </span>
         {(status.data?.markets || []).map((m) => (
           <span
@@ -92,7 +116,9 @@ export function TopBar({ appName }: { appName: string }) {
             {n}
           </button>
         ))}
+        <RecentMenu />
         <LayoutMenu />
+        <button className="btn sm" onClick={() => run(focused, "SET")} data-tip="Settings: theme, font size, density, startup layout, decimals, time zone, number format, aliases">SET</button>
         <button className="btn sm" onClick={() => setPalette(true)} data-tip="Command palette (Ctrl+K)">
           ⌘K
         </button>

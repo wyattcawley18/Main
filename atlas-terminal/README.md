@@ -60,6 +60,12 @@ the key itself — no quotes, no spaces. A brand-new FMP key may need its confir
 * Layout buttons `1 2 4 6` (top right); drag the dividers to resize; **LAYOUTS ▾** saves/loads named layouts
 * Hover any number → source, data timestamp, `REAL-TIME` / `DELAYED n m` / `END-OF-DAY`
 * Every table: click headers to sort, `−/+` decimals, `CSV` export; arrow keys + Enter navigate rows
+* `Ctrl+Shift+←/↑/→/↓` move to the panel in that direction · **RECENT ▾** (top bar) lists the tickers you used last
+* **Aliases** (set them up in `SET`): type one name to load a saved layout (e.g. `MYTECH`) or run several commands at once
+  (e.g. `MORNING` = `SPY CH 1D; QQQ CH 1D; NEWS` — one command per panel, starting with the current one)
+* **SET** (or the SET button, top right): theme (classic amber, green screen, high contrast, light), font size, density,
+  layout on startup, default decimals, time zone for timestamps, number format (1,234.56 / 1.234,56 / 1 234,56 / 12,34,567.89 / plain).
+  Settings are saved by the server, so every window (browser or app window) uses the same ones
 
 ### Functions
 
@@ -95,6 +101,7 @@ the key itself — no quotes, no spaces. A brand-new FMP key may need its confir
 | WL | Unlimited live watchlists with selectable columns | `WL` |
 | PORT | **Transaction ledger** (buy, sell, dividend, reinvested dividend, split, deposit, withdrawal, fee): FIFO or chosen tax lots, realized vs unrealized and short- vs long-term P&L, income; dividends and splits suggested from real history for you to confirm; time-weighted return vs SPY or any benchmark and money-weighted return (IRR); CSV import with Fidelity / Schwab / Vanguard / Robinhood presets or your own column mapping, with a preview of rows it couldn't read; live holdings, allocation, sector exposure, beta, Sharpe, drawdown | `PORT` |
 | ALRT | Alerts stored in SQLite with a full history: price ≥/≤, day %, 50/200-day moving-average crosses, volume ≥ N× its 3-month average, 52-week highs/lows, earnings within N days for your holdings, insider purchases ≥ $X in your holdings, new 13F filings from a fund, new FRED data releases, paper-order fills. Delivered on screen, as browser notifications, and optionally to your phone (ntfy) and email | `AAPL ALRT` |
+| SET | Settings: theme, font size, density, startup layout, default decimals, time zone, number format, command aliases; app name/logo and desktop-app commands shown for reference | `SET` |
 | BRIEF | Morning brief, on demand and automatically on weekdays (default 08:30 New York): global markets and US futures, Treasury yields and 2s10s, FX and commodities, your holdings and watchlist (pre-market moves, biggest movers), earnings this week, economic releases today, top news for your holdings, insider buys and 13F changes in your holdings, alerts since the last brief. Facts only, each sourced and timestamped; saved by date; print / PDF view | `BRIEF` |
 | CORR | Correlation matrix of daily log returns for a ticker list over 3M–5Y | `CORR AAPL MSFT SPY TLT GLD` |
 | CALC | Bond price/YTM/duration/convexity/DV01 and time-value-of-money solver (N, I/Y, PV, PMT, FV) | `CALC` |
@@ -127,6 +134,24 @@ Everything in PAPER and TICKET is labelled **SIMULATED**; no broker or real mone
 * Requirement per underlying = the worst-case loss at expiration of your option positions: that equals the Reg T requirement for verticals, condors and butterflies (the spread width) and the full cash-secured amount for short puts; 100 long shares cover one short call; a long option only counts as cover if it expires on or after the short. Uncovered short calls need a margin account and use the standard naked formula (20% of the underlying − out-of-the-money amount, minimum 10%, plus the option's value). Cash accounts reserve the requirement from cash; long options have no loan value.
 * At expiration positions are **cash-settled at intrinsic value** using the underlying's official close on the expiration date (processed after that close is published). Real equity options settle in shares, and early assignment is not modelled.
 * Optional commission per option contract in SETTINGS (default $0).
+
+### Open it like a desktop app (Windows)
+
+After the first normal start, run once:
+
+```
+python run.py --install-shortcut
+```
+
+This puts an **Atlas Terminal** icon on your Desktop and in the Start menu. It opens the terminal in its own
+**Microsoft Edge app window** (no tabs or address bar, own taskbar icon) and starts the server in the background if it isn't
+running — no console window. It uses only signed system components (your installed Python and Microsoft Edge, which
+Smart App Control allows); no new `.exe` is created.
+
+* `python run.py --stop` stops the background server · `python run.py --remove-shortcut` removes the icons
+* `start.bat` keeps working as before (server in a console window + your default browser)
+* App name, short name and an optional logo image come from `atlas.config.json` (`"logo": "my-logo.png"`, a file inside the
+  app folder); the icon files are generated by `python tools/make_icons.py`
 
 ### Alerts on your phone / by email, and starting at login
 

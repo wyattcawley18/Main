@@ -47,11 +47,17 @@ export function AlertToaster() {
         /* notifications unavailable */
       }
     };
+    const onToast = (e: Event) => {
+      const text = String((e as CustomEvent).detail);
+      setItems((x) => [...x, { key: Date.now() + Math.random(), id: 0, symbol: "", label: "NOTICE", value: NaN, triggered_price: null, change_pct: null, note: text, paper: true } as any].slice(-5));
+    };
     window.addEventListener("atlas-alert", on);
     window.addEventListener("atlas-paper", onPaper);
+    window.addEventListener("atlas-toast", onToast);
     return () => {
       window.removeEventListener("atlas-alert", on);
       window.removeEventListener("atlas-paper", onPaper);
+      window.removeEventListener("atlas-toast", onToast);
     };
   }, []);
   if (!items.length) return null;
@@ -60,11 +66,11 @@ export function AlertToaster() {
       {items.map((a) => (
         <div key={a.key} style={{ background: "var(--bg-2)", border: "1px solid var(--amber)", padding: "6px 10px", minWidth: 260, boxShadow: "0 4px 18px #000" }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span className="label" style={{ fontWeight: 700 }}>{(a as any).paper ? `◆ ${a.label}` : `⚑ ALERT · ${a.symbol}`}</span>
+            <span className="label" style={{ fontWeight: 700 }}>{(a as any).paper ? `◆ ${a.label}` : `⚑ ALERT${a.symbol && !a.symbol.startsWith("*") ? ` · ${a.symbol}` : ""}`}</span>
             <button className="btn sm" onClick={() => setItems((x) => x.filter((y) => y.key !== a.key))}>×</button>
           </div>
-          {!(a as any).paper && <div>{a.label} {a.value}</div>}
-          {!(a as any).paper && <div className="muted">last {fmt(a.triggered_price)} ({fmtPct(a.change_pct)}) · {a.meta?.source}</div>}
+          {!(a as any).paper && (a.message ? <div>{a.label}</div> : <div>{a.label} {a.value}</div>)}
+          {!(a as any).paper && (a.message ? <div className="muted">{a.message}</div> : <div className="muted">last {fmt(a.triggered_price)} ({fmtPct(a.change_pct)}) · {a.meta?.source}</div>)}
           {a.note && <div className="muted">{a.note}</div>}
         </div>
       ))}

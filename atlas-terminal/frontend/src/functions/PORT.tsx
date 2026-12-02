@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ColorType, LineSeries, createChart, type Time } from "lightweight-charts";
+import { chartColors } from "../core/chartTheme";
 import { del, invalidate, patch, post } from "../core/api";
 import { useApi, useLiveQuotes } from "../core/hooks";
 import { cls, fmt, fmtBig, fmtChg, fmtPct, metaTip } from "../core/format";
@@ -66,8 +67,8 @@ function LineChart({ series, height = 220 }: { series: { title: string; color: s
     if (!el.current) return;
     const c = createChart(el.current, {
       autoSize: true, height,
-      layout: { background: { type: ColorType.Solid, color: "#000" }, textColor: "#8a949e", fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 10 },
-      grid: { vertLines: { color: "#11161b" }, horzLines: { color: "#11161b" } }, rightPriceScale: { borderColor: "#222a33" }, timeScale: { borderColor: "#222a33" },
+      layout: { background: { type: ColorType.Solid, color: chartColors().bg }, textColor: chartColors().text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 10 },
+      grid: { vertLines: { color: chartColors().grid }, horzLines: { color: chartColors().grid } }, rightPriceScale: { borderColor: chartColors().border }, timeScale: { borderColor: chartColors().border },
     });
     for (const s of series) c.addSeries(LineSeries, { color: s.color, lineWidth: s.color === "#ffa62b" ? 2 : 1, title: s.title }).setData(s.data.map(([d, v]) => ({ time: d as Time, value: v })));
     c.timeScale().fitContent();

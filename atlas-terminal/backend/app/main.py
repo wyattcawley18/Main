@@ -17,6 +17,7 @@ from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
 from .routers import company, equity, market, markets, ownership13, paper, phase_e, research, strat, tools, user
+from .routers import settings as settings_router
 from .services import userdata
 from .services.live import hub
 
@@ -94,7 +95,7 @@ async def bad_value(request: Request, exc: ValueError):
     return JSONResponse(status_code=400, content=content)
 
 
-for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, ownership13.router, research.router, strat.router, phase_e.router, user.router):
+for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, ownership13.router, research.router, strat.router, phase_e.router, settings_router.router, user.router):
     app.include_router(r)
 
 
@@ -118,6 +119,15 @@ async def ws_endpoint(ws: WebSocket):
 DIST = ROOT / "frontend" / "dist"
 if (DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def manifest():
+    from .config import BRAND
+    return JSONResponse(media_type="application/manifest+json", content={
+        "name": APP_NAME, "short_name": BRAND.get("short_name", APP_NAME), "description": BRAND.get("tagline", ""),
+        "start_url": "/", "display": "standalone", "background_color": "#000000", "theme_color": "#000000",
+        "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}]})
 
 
 @app.get("/{path:path}", include_in_schema=False)

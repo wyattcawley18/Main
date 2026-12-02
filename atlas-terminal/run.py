@@ -9,7 +9,9 @@ Flags: --setup (re-run the API key prompts), --no-setup, --no-browser, --port N,
        --dev (Vite hot reload on :5173 alongside the API),
        --install-autostart / --remove-autostart (Windows: start the server at login so alerts and the morning
        brief keep running; uses Windows' own Task Scheduler via PowerShell and your installed Python — no new .exe),
-       --background (used by the login task: no browser, no prompts, no console window)
+       --background (used by the login task: no browser, no prompts, no console window),
+       --install-shortcut / --remove-shortcut (Windows: Desktop + Start-menu shortcut that opens the app in its own
+       Microsoft Edge app window and starts the server if needed), --app (what the shortcut runs), --stop
 """
 from __future__ import annotations
 
@@ -216,7 +218,7 @@ def ensure_frontend(npm: str, force: bool) -> None:
             die("npm install failed (see output above)")
         stamp.write_text(want)
     index = FRONTEND / "dist" / "index.html"
-    src_m = max(newest_mtime(FRONTEND / "src"), (FRONTEND / "index.html").stat().st_mtime)
+    src_m = max(newest_mtime(FRONTEND / "src"), newest_mtime(FRONTEND / "public"), (FRONTEND / "index.html").stat().st_mtime)
     if force or not index.exists() or index.stat().st_mtime < src_m:
         say("Building the UI...")
         if subprocess.run([npm, "run", "build"], cwd=FRONTEND, shell=IS_WIN).returncode:
@@ -267,8 +269,133 @@ def remove_autostart() -> None:
     say("Login task removed." if r.returncode == 0 else "No login task found (nothing to remove).")
 
 
+PID_FILE = ROOT / "data" / "server.pid"
+
+
+def app_port() -> int:
+    return int(os.environ.get("ATLAS_PORT", BRAND.get("port", 8765)))
+
+
+def server_up(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/meta", timeout=1) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def edge_exe() -> str | None:
+    """Microsoft Edge (signed, built into Windows) — used in app mode: its own window, no tabs or address bar."""
+    cands = []
+    for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        base = os.environ.get(var)
+        if base:
+            cands.append(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe")
+    for c in cands:
+        if c.exists():
+            return str(c)
+    return shutil.which("msedge") or shutil.which("microsoft-edge")
+
+
+def notify(msg: str) -> None:
+    """Message box when running without a console (pythonw), else print."""
+    if IS_WIN and (sys.stdout is None or BACKGROUND or os.path.basename(sys.executable).lower() == "pythonw.exe"):
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, msg, NAME, 0x40)
+            return
+        except Exception:
+            pass
+    say(msg)
+
+
+def app_mode() -> None:
+    port = app_port()
+    url = f"http://localhost:{port}/"
+    if not server_up(port):
+        py = VENV / ("Scripts/pythonw.exe" if IS_WIN else "bin/python")
+        if not py.exists():
+            return notify(f"Run start.bat once first (it installs everything {NAME} needs), then use this shortcut again.")
+        flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if IS_WIN else 0
+        subprocess.Popen([str(py), str(ROOT / "run.py"), "--background"], cwd=ROOT, creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(720):              # first start may build the UI (a few minutes on slow machines)
+            if server_up(port):
+                break
+            time.sleep(0.25)
+        else:
+            return notify(f"{NAME} did not start within 3 minutes. Details: {ROOT / 'data' / 'autostart.log'}")
+    exe = edge_exe()
+    if exe:
+        subprocess.Popen([exe, f"--app={url}", "--window-size=1600,950", "--start-maximized"])
+    else:
+        webbrowser.open(url)
+
+
+def shortcut_script(remove: bool = False) -> str:
+    def q(x) -> str:
+        return "'" + str(x).replace("'", "''") + "'"
+    name = NAME + ".lnk"
+    head = "$dirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')); "
+    if remove:
+        return head + f"foreach ($d in $dirs) {{ $p = Join-Path $d {q(name)}; if (Test-Path -LiteralPath $p) {{ Remove-Item -LiteralPath $p }} }}"
+    pyw = VENV / "Scripts" / "pythonw.exe"
+    ico = FRONTEND / "public" / "atlas.ico"
+    return (head + "$ws = New-Object -ComObject WScript.Shell; "
+            f"foreach ($d in $dirs) {{ $s = $ws.CreateShortcut((Join-Path $d {q(name)})); $s.TargetPath = {q(pyw)}; "
+            f"$s.Arguments = {q(chr(34) + str(ROOT / 'run.py') + chr(34) + ' --app')}; $s.WorkingDirectory = {q(ROOT)}; "
+            f"$s.IconLocation = {q(str(ico) + ',0')}; $s.Description = {q(BRAND.get('tagline', NAME))}; $s.Save() }}")
+
+
+def install_shortcut() -> None:
+    if not IS_WIN:
+        die("--install-shortcut is for Windows. Elsewhere, bookmark http://localhost:" + str(app_port()) + "/ or run: python3 run.py --app")
+    if not (VENV / "Scripts" / "pythonw.exe").exists():
+        die("Run start.bat once first (it creates the .venv the shortcut uses).")
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", shortcut_script()], capture_output=True, text=True)
+    if r.returncode != 0:
+        die("could not create the shortcuts: " + (r.stderr or r.stdout).strip()[:400])
+    say(f'Done: "{NAME}" is on your Desktop and in the Start menu. It opens in its own Edge window and starts the server if needed.')
+    say("Stop the background server with: python run.py --stop   ·   remove the shortcuts with: python run.py --remove-shortcut")
+
+
+def remove_shortcut() -> None:
+    if not IS_WIN:
+        die("--remove-shortcut is for Windows.")
+    subprocess.run(["powershell", "-NoProfile", "-Command", shortcut_script(remove=True)], capture_output=True, text=True)
+    say("Shortcuts removed.")
+
+
+def stop_server() -> None:
+    import signal
+    port = app_port()
+    try:
+        pid = int(PID_FILE.read_text().strip())
+    except (OSError, ValueError):
+        pid = None
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        PID_FILE.unlink(missing_ok=True)
+    for _ in range(40):
+        if not server_up(port):
+            return say(f"{NAME} stopped.")
+        time.sleep(0.25)
+    say(f"{NAME} is still running on port {port} — if you started it with start.bat, close that window (or press Ctrl+C in it).")
+
+
 def main() -> None:
     args = sys.argv[1:]
+    if "--app" in args:
+        return app_mode()
+    if "--install-shortcut" in args:
+        return install_shortcut()
+    if "--remove-shortcut" in args:
+        return remove_shortcut()
+    if "--stop" in args:
+        return stop_server()
     if "--install-autostart" in args:
         return install_autostart()
     if "--remove-autostart" in args:
@@ -296,9 +423,13 @@ def main() -> None:
 
     env = {**os.environ, "ATLAS_PORT": str(port), "PYTHONUNBUFFERED": "1"}
     say(f"Starting server on http://localhost:{port}  (Ctrl+C to stop)")
+    out = {"stdout": sys.stdout, "stderr": subprocess.STDOUT} if BACKGROUND else {}   # background: server errors go to the log too
     server = subprocess.Popen([str(venv_python()), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
-                               "--port", str(port), "--log-level", "warning"], cwd=BACKEND, env=env)
+                               "--port", str(port), "--log-level", "warning"], cwd=BACKEND, env=env, **out)
     procs = [server]
+    if BACKGROUND:
+        PID_FILE.parent.mkdir(exist_ok=True)
+        PID_FILE.write_text(str(server.pid))
     if "--dev" in args:
         procs.append(subprocess.Popen([npm, "run", "dev"], cwd=FRONTEND, env=env, shell=IS_WIN))
     url = f"http://localhost:{5173 if '--dev' in args else port}/"
@@ -321,6 +452,8 @@ def main() -> None:
         for p in procs:
             if p.poll() is None:
                 p.terminate()
+        if BACKGROUND:
+            PID_FILE.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

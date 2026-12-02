@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ColorType, LineSeries, createChart, createYieldCurveChart, type Time } from "lightweight-charts";
+import { chartColors } from "../core/chartTheme";
 import { useApi } from "../core/hooks";
 import { cls, fmt, metaTip } from "../core/format";
 import type { Meta } from "../core/types";
@@ -20,9 +21,9 @@ interface Resp {
 const COLORS = { latest: "#ffa62b", "1W": "#3fd0e0", "1M": "#e05ce0", "1Y": "#8a949e" } as const;
 const BASE_OPTS = {
   autoSize: true,
-  layout: { background: { type: ColorType.Solid, color: "#000" }, textColor: "#8a949e", fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
-  grid: { vertLines: { color: "#11161b" }, horzLines: { color: "#11161b" } },
-  rightPriceScale: { borderColor: "#222a33" },
+  layout: { background: { type: ColorType.Solid, color: chartColors().bg }, textColor: chartColors().text, fontFamily: "JetBrains Mono, Consolas, monospace", fontSize: 11 },
+  grid: { vertLines: { color: chartColors().grid }, horzLines: { color: chartColors().grid } },
+  rightPriceScale: { borderColor: chartColors().border },
 };
 
 // x-axis unit = months (the chart's native resolution); the 1.5-month bill is shown in the table only
@@ -38,7 +39,7 @@ export default function CRV(_: FnProps) {
     const c = createYieldCurveChart(curveEl.current, {
       ...BASE_OPTS,
       yieldCurve: { baseResolution: 1, minimumTimeRange: 360, startTimeRange: 0 },
-      timeScale: { borderColor: "#222a33" },
+      timeScale: { borderColor: chartColors().border },
     });
     const add = (curve: Curve | null, color: string, width: number, title: string) => {
       if (!curve) return;
@@ -55,7 +56,7 @@ export default function CRV(_: FnProps) {
     add(data.latest, COLORS.latest, 3, data.latest.date);
     c.timeScale().fitContent();
 
-    const sc = createChart(spreadEl.current, { ...BASE_OPTS, timeScale: { borderColor: "#222a33" } });
+    const sc = createChart(spreadEl.current, { ...BASE_OPTS, timeScale: { borderColor: chartColors().border } });
     const ss = sc.addSeries(LineSeries, { color: "#ffa62b", lineWidth: 2, title: "2s10s (pp)" });
     ss.setData(data.spread_2s10s.map((p) => ({ time: p.date as Time, value: p.value })));
     ss.createPriceLine({ price: 0, color: "#5d6670", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
