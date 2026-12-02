@@ -64,7 +64,7 @@ function makePanels(): PanelState[] {
 }
 
 /** Functions that work without a ticker but use one when present. */
-export const TICKER_AWARE = new Set(["NEWS", "ALRT", "INST", "INSD", "ETF"]);
+export const TICKER_AWARE = new Set(["NEWS", "ALRT", "INST", "INSD", "ETF", "BACKTEST"]);
 
 const STORAGE_KEY = "atlas.workspace.v1";
 

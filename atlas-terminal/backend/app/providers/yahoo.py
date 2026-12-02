@@ -211,6 +211,26 @@ class Yahoo:
                 "exchange_tz": md.get("exchangeTimezoneName"), "currency": md.get("currency")}
         return Sourced(data, meta)
 
+    @staticmethod
+    def _daily_full_sync(symbol: str):
+        import yfinance as yf
+        return yf.Ticker(symbol).history(period="max", interval="1d", auto_adjust=False, actions=False)
+
+    async def daily_full(self, symbol: str) -> Sourced:
+        """All daily bars with Yahoo's split-adjusted OHLC plus Adj Close (also dividend-adjusted), for backtests."""
+        df = await self._run(self._daily_full_sync, symbol, max_wait=8)
+        if df is None or df.empty:
+            raise NotFound(NAME, f"no price history for {symbol}")
+        bars = []
+        for ts, row in df.iterrows():
+            o, c, ac = clean(row.get("Open")), clean(row.get("Close")), clean(row.get("Adj Close"))
+            if c is None or o is None:
+                continue
+            bars.append({"d": ts.date().isoformat(), "o": o, "c": c, "ac": ac})
+        if not bars:
+            raise NotFound(NAME, f"no price history for {symbol}")
+        return Sourced({"bars": bars}, eod_meta(NAME, as_of=bars[-1]["d"], note="Yahoo daily history (split-adjusted; Adj Close also dividend-adjusted)"))
+
     async def intraday_vwap(self, symbol: str) -> Sourced:
         """Session VWAP computed locally from today's 1-minute bars: sum(typical*vol)/sum(vol)."""
         h = await self.history(symbol, "1D")

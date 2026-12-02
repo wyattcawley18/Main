@@ -44,6 +44,8 @@ const MODULES: Record<string, () => Promise<{ default: ComponentType<FnProps> }>
   EARN: () => import("./EARN"),
   ETF: () => import("./ETF"),
   MACRO: () => import("./MACRO"),
+  STRAT: () => import("./STRAT"),
+  BACKTEST: () => import("./BACKTEST"),
   HELP: () => Promise.resolve({ default: HELPModule }),
 };
 

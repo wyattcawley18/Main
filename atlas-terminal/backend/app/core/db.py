@@ -73,6 +73,16 @@ CREATE TABLE IF NOT EXISTS insider_tx (
     shares REAL, price REAL, value REAL, owned_after REAL, ownership TEXT, security TEXT, derivative INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS insider_tx_ticker ON insider_tx(ticker, tx_date);
 CREATE INDEX IF NOT EXISTS insider_tx_filed ON insider_tx(filed);
+CREATE TABLE IF NOT EXISTS paper_option_positions (
+    account_id INTEGER NOT NULL, contract TEXT NOT NULL, underlying TEXT NOT NULL, kind TEXT NOT NULL,
+    strike REAL NOT NULL, expiry TEXT NOT NULL, qty REAL NOT NULL, avg_cost REAL NOT NULL,
+    opened REAL NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (account_id, contract));
+CREATE TABLE IF NOT EXISTS paper_combo_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, underlying TEXT NOT NULL, legs TEXT NOT NULL,
+    quantity REAL NOT NULL, order_type TEXT NOT NULL, limit_net REAL, tif TEXT NOT NULL DEFAULT 'DAY', session_date TEXT,
+    status TEXT NOT NULL, reason TEXT, strategy TEXT, created REAL NOT NULL DEFAULT (unixepoch()),
+    updated REAL NOT NULL DEFAULT (unixepoch()), filled_at REAL, fill_net REAL);
+CREATE INDEX IF NOT EXISTS paper_combo_status ON paper_combo_orders(status);
 CREATE TABLE IF NOT EXISTS paper_equity (
     account_id INTEGER NOT NULL, day TEXT NOT NULL, equity REAL NOT NULL, cash REAL NOT NULL,
     complete INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (account_id, day));
@@ -93,8 +103,15 @@ class Database:
         self._conn = await aiosqlite.connect(self.path)
         self._conn.row_factory = aiosqlite.Row
         await self._conn.executescript(SCHEMA)
+        await self._migrate()
         await self._conn.execute("PRAGMA foreign_keys=ON")
         await self._conn.commit()
+
+    async def _migrate(self) -> None:
+        """Additive column migrations for databases created by earlier versions."""
+        cols = {r[1] for r in await (await self._conn.execute("PRAGMA table_info(paper_fills)")).fetchall()}
+        if "combo_id" not in cols:
+            await self._conn.execute("ALTER TABLE paper_fills ADD COLUMN combo_id INTEGER")
 
     async def close(self) -> None:
         if self._conn:

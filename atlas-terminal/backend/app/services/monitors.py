@@ -116,9 +116,12 @@ async def fx() -> dict:
 # ------------------------------------------------------------------ CRV
 async def curve() -> dict:
     y = date.today().year
+    from ..providers.treasury import FRED_NAME, year_from_fred
     cur, prev = await asyncio.gather(
-        fetch(f"ust:{y}", TTL["yield_curve"], [("U.S. Treasury", lambda: P.treasury.year(y))], f"yield curve {y}", swr=6 * 3600),
-        fetch(f"ust:{y - 1}", 7 * 86400, [("U.S. Treasury", lambda: P.treasury.year(y - 1))], f"yield curve {y - 1}"),
+        fetch(f"ust:{y}", TTL["yield_curve"], [("U.S. Treasury", lambda: P.treasury.year(y)),
+                                               (FRED_NAME, lambda: year_from_fred(P.fred, y))], f"yield curve {y}", swr=6 * 3600),
+        fetch(f"ust:{y - 1}", 7 * 86400, [("U.S. Treasury", lambda: P.treasury.year(y - 1)),
+                                          (FRED_NAME, lambda: year_from_fred(P.fred, y - 1))], f"yield curve {y - 1}"),
         return_exceptions=True)
     if isinstance(cur, Exception) and isinstance(prev, Exception):
         raise cur

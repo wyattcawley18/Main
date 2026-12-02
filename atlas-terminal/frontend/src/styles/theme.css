@@ -176,3 +176,9 @@ a { color: var(--cyan); }
 .macro-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px; margin-top: 3px; }
 .macro-tile { border: 1px solid var(--line-2); background: var(--bg-2); padding: 3px 6px; cursor: pointer; min-width: 0; }
 .macro-tile:hover { border-color: var(--amber-dim); }
+.legs-table { border-collapse: collapse; font-size: 12px; }
+.legs-table th { color: var(--label); text-align: left; padding: 1px 6px; border-bottom: 1px solid var(--line-2); font-weight: 400; }
+.legs-table td { padding: 1px 6px; border-bottom: 1px solid var(--line); }
+.legs-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.grid-2 > * { min-width: 0; }
+.kv > * { min-width: 0; overflow-wrap: anywhere; }

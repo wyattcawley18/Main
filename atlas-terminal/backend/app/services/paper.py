@@ -12,6 +12,8 @@ Rules (shown to the user as well):
   * Cash account: no shorts, no leverage. Margin account: Reg T 50% initial (150% for shorts),
     maintenance 25% long / 30% short; margin calls are flagged (auto-liquidation only if enabled).
 Every fill stores the quote snapshot that caused it.
+Options (multi-leg combos from STRAT) follow the rules in paper_options.py: delayed OPRA quotes, natural-price fills,
+regular session only, cash-settled expiration.
 """
 from __future__ import annotations
 
@@ -39,6 +41,7 @@ TYPES = ("market", "limit", "stop", "stop_limit", "trailing_stop")
 DEFAULT_SETTINGS = {
     "commission_per_trade": 0.0,
     "commission_per_share": 0.0,
+    "commission_per_contract": 0.0,
     "reg_fees": False,
     # SEC Section 31 and FINRA TAF defaults (2024 schedules) — editable because the rates change
     "sec_fee_rate": 0.0000278,
@@ -253,7 +256,9 @@ def fees_for(settings: dict, side: str, qty: float, price: float) -> tuple[float
     return commission, fees
 
 
-def valuation(acc: dict, positions: list[dict], quotes: dict[str, PQ]) -> dict:
+def valuation(acc: dict, positions: list[dict], quotes: dict[str, PQ], opt: dict | None = None) -> dict:
+    """`opt`: option overlay from paper_options (values from cached marks + requirement)."""
+    opt = opt or {"long_value": 0.0, "short_value": 0.0, "unpriced": [], "requirement": 0.0}
     lmv = smv = 0.0
     unpriced, rows = [], []
     for p in positions:
@@ -276,17 +281,22 @@ def valuation(acc: dict, positions: list[dict], quotes: dict[str, PQ]) -> dict:
         rows.append(row)
     cash = acc["cash"]
     margin = acc["account_type"] == "margin"
-    equity = None if unpriced else cash + lmv - smv
+    unpriced = unpriced + list(opt["unpriced"])
+    olv, osv, oreq = opt["long_value"], opt["short_value"], opt["requirement"]
+    equity = None if unpriced else cash + lmv - smv + olv - osv
     out = {"cash": cash, "long_value": lmv, "short_value": smv, "equity": equity, "unpriced": unpriced, "positions": rows,
+           "option_long_value": olv, "option_short_value": osv, "option_requirement": oreq,
            "equity_reason": f"no quote for {', '.join(unpriced)}" if unpriced else None}
     if margin:
-        init_req = INIT_MARGIN * (lmv + smv)
-        maint = MAINT_LONG * lmv + MAINT_SHORT * smv
+        init_req = INIT_MARGIN * (lmv + smv) + oreq
+        maint = MAINT_LONG * lmv + MAINT_SHORT * smv + oreq
+        # long options have no loan value: they don't add buying power
         out.update(initial_requirement=init_req, maintenance_requirement=maint,
-                   buying_power=None if equity is None else max(0.0, (equity - init_req) / INIT_MARGIN),
-                   margin_call=None if equity is None else equity < maint)
+                   buying_power=None if equity is None else max(0.0, (equity - olv - init_req) / INIT_MARGIN),
+                   margin_call=None if equity is None else equity - olv < maint)
     else:
-        out.update(initial_requirement=None, maintenance_requirement=None, buying_power=max(0.0, cash), margin_call=False)
+        out.update(initial_requirement=None, maintenance_requirement=None, buying_power=max(0.0, cash - oreq), margin_call=False,
+                   reserved_for_options=oreq)
     if equity is not None:
         for r in rows:
             r["pct_of_account"] = (abs(r["market_value"]) / equity * 100) if r["market_value"] is not None and equity else None
@@ -313,8 +323,10 @@ def check_trade(acc: dict, pos_qty: float, side: str, qty: float, price: float, 
     notional = qty * price
     if not margin:
         need = notional + commission + fees
-        if need > acc["cash"] + 1e-6:
-            errs.append(f"insufficient cash: need ${need:,.2f}, have ${acc['cash']:,.2f}")
+        avail = acc["cash"] - (val.get("option_requirement") or 0.0)
+        if need > avail + 1e-6:
+            errs.append(f"insufficient cash: need ${need:,.2f}, have ${avail:,.2f}"
+                        + (" after cash reserved for option positions" if val.get("option_requirement") else ""))
         return errs
     if val.get("equity") is None:
         errs.append(f"cannot verify buying power — {val.get('equity_reason')}")
@@ -324,8 +336,8 @@ def check_trade(acc: dict, pos_qty: float, side: str, qty: float, price: float, 
         lmv += notional
     else:
         smv += notional
-    equity_after = val["equity"] - commission - fees
-    need = INIT_MARGIN * (lmv + smv)
+    equity_after = val["equity"] - (val.get("option_long_value") or 0.0) - commission - fees
+    need = INIT_MARGIN * (lmv + smv) + (val.get("option_requirement") or 0.0)
     if equity_after < need - 1e-6:
         errs.append(f"insufficient buying power: Reg T requires equity ${need:,.2f} after the trade, you would have ${equity_after:,.2f}")
     return errs
@@ -382,6 +394,10 @@ async def update_account(aid: int, account_type: str | None, settings: dict | No
                 raise OrderError(f"close the short position in {short['symbol']} before switching to a cash account")
             if acc["cash"] < 0:
                 raise OrderError("cash balance is negative (margin loan) — deposit or sell before switching to cash")
+            from .paper_options import option_positions, overlay_for_account
+            ov = overlay_for_account("cash", await option_positions(aid), await positions(aid))
+            if ov["errors"]:
+                raise OrderError("close these option positions before switching to a cash account: " + "; ".join(ov["errors"]))
         await db.execute("UPDATE paper_accounts SET account_type=? WHERE id=?", (account_type, aid))
     if settings:
         s = acc["settings"]
@@ -404,7 +420,8 @@ async def reset_account(aid: int, starting_cash: float | None = None) -> None:
     acc = await get_account(aid)
     cash = starting_cash if starting_cash and starting_cash > 0 else acc["starting_cash"]
     async with get_db().tx() as c:
-        for t in ("paper_positions", "paper_orders", "paper_fills", "paper_events", "paper_journal", "paper_equity"):
+        for t in ("paper_positions", "paper_orders", "paper_fills", "paper_events", "paper_journal", "paper_equity",
+                  "paper_option_positions", "paper_combo_orders"):
             await c.execute(f"DELETE FROM {t} WHERE account_id=?", (aid,))
         await c.execute("UPDATE paper_accounts SET cash=?, starting_cash=?, created=unixepoch() WHERE id=?", (cash, cash, aid))
         await c.execute("INSERT INTO paper_events(account_id, kind, amount, details) VALUES(?,?,?,?)",
@@ -414,7 +431,8 @@ async def reset_account(aid: int, starting_cash: float | None = None) -> None:
 
 async def delete_account(aid: int) -> None:
     async with get_db().tx() as c:
-        for t in ("paper_positions", "paper_orders", "paper_fills", "paper_events", "paper_journal", "paper_equity"):
+        for t in ("paper_positions", "paper_orders", "paper_fills", "paper_events", "paper_journal", "paper_equity",
+                  "paper_option_positions", "paper_combo_orders"):
             await c.execute(f"DELETE FROM {t} WHERE account_id=?", (aid,))
         await c.execute("DELETE FROM paper_accounts WHERE id=?", (aid,))
 
@@ -488,7 +506,9 @@ async def preview(aid: int, order: dict, now: datetime | None = None) -> dict:
     syms = sorted({o["symbol"], *(p["symbol"] for p in pos)})
     quotes = await get_quotes(syms)
     pq = quotes.get(o["symbol"])
-    val = valuation(acc, pos, quotes)
+    from .paper_options import option_positions, overlay_for_account
+    opt_rows = await option_positions(aid)
+    val = valuation(acc, pos, quotes, opt=overlay_for_account(acc["account_type"], opt_rows, pos) if opt_rows else None)
     buy = o["side"] in ("buy", "buy_to_cover")
     warnings, errors = [], []
     est_price, price_basis = None, None
@@ -622,7 +642,10 @@ async def apply_fill(o: dict, price: float, pq: PQ, note: str | None, now: datet
         qty = cur_o["qty"]
         side = cur_o["side"]
         commission, fees = fees_for(acc["settings"], side, qty, price)
-        val = valuation(acc, pos, _quotes_cache or {o["symbol"]: pq})
+        cur = await c.execute("SELECT * FROM paper_option_positions WHERE account_id=?", (o["account_id"],))
+        opt_rows = [dict(r) for r in await cur.fetchall()]
+        from .paper_options import overlay_for_account
+        val = valuation(acc, pos, _quotes_cache or {o["symbol"]: pq}, opt=overlay_for_account(acc["account_type"], opt_rows, pos) if opt_rows else None)
         errs = check_trade(acc, pos_qty, side, qty, price, val, commission, fees)
         if errs:
             await c.execute("UPDATE paper_orders SET status='rejected', reason=?, updated=unixepoch() WHERE id=?", ("; ".join(errs), o["id"]))
@@ -750,6 +773,14 @@ class PaperEngine:
                         await self._notify({"type": "paper_fill", "fill": res})
                 elif ev.reason and ev.reason != o["reason"]:
                     await db.execute("UPDATE paper_orders SET reason=? WHERE id=? AND status='working'", (ev.reason, o["id"]))
+            from .paper_options import engine as opt_engine
+            try:
+                for res in await opt_engine.process(now):
+                    if not res.get("rejected"):
+                        fills.append(res)
+                    await self._notify({"type": "paper_fill", "fill": res})
+            except Exception:
+                log.exception("paper options engine failed")
             if fills or now.timestamp() - self._last_snapshot >= 60:
                 self._last_snapshot = now.timestamp()
                 await self._snapshots_and_margin(quotes, now)
@@ -766,7 +797,9 @@ class PaperEngine:
         for acc in await get_db().fetchall("SELECT * FROM paper_accounts"):
             acc["settings"] = {**DEFAULT_SETTINGS, **json.loads(acc["settings"] or "{}")}
             pos = await positions(acc["id"])
-            val = valuation(acc, pos, quotes)
+            from .paper_options import option_positions, overlay_for_account
+            opt_rows = await option_positions(acc["id"])
+            val = valuation(acc, pos, quotes, opt=overlay_for_account(acc["account_type"], opt_rows, pos) if opt_rows else None)
             if val["equity"] is not None:
                 await _snapshot(acc["id"], val["equity"], acc["cash"], True, now)
             if val.get("margin_call"):
@@ -898,7 +931,10 @@ async def account_view(aid: int) -> dict:
     working = await db.fetchall("SELECT * FROM paper_orders WHERE account_id=? AND status IN ('working','pending_parent') ORDER BY created DESC, id DESC", (aid,))
     syms = sorted({p["symbol"] for p in pos} | {o["symbol"] for o in working})
     quotes = await get_quotes(syms) if syms else {}
-    val = valuation(acc, pos, quotes)
+    from . import paper_options as PO
+    opt_rows = await PO.option_positions(aid)
+    ov = PO.overlay_for_account(acc["account_type"], opt_rows, pos)
+    val = valuation(acc, pos, quotes, opt=ov)
     today = utcnow().astimezone(NYZ).date().isoformat()
     prev = await db.fetchone("SELECT equity FROM paper_equity WHERE account_id=? AND day<? ORDER BY day DESC LIMIT 1", (aid, today))
     base = prev["equity"] if prev else acc["starting_cash"]
@@ -917,6 +953,9 @@ async def account_view(aid: int) -> dict:
         "day_pnl_basis": "vs previous session's closing equity snapshot" if prev else "vs starting cash (account opened today)",
         "total_pnl": None if val["equity"] is None else val["equity"] - acc["starting_cash"],
         "working": working, "session": session_state(utcnow()),
+        "option_positions": ov["rows"], "option_requirement_detail": ov["details"], "option_errors": ov["errors"],
+        "combos_working": [c for c in await PO.combos(aid, 50) if c["status"] == "working"],
+        "option_rules": PO.__doc__.split("Rules (shown to the user as well):")[1].strip(),
         "quotes": {s: q.snapshot() for s, q in quotes.items()},
         "rules": __doc__.split("Rules (shown to the user as well):")[1].strip(),
         "simulated": True,

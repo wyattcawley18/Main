@@ -60,9 +60,27 @@ interface View {
   working: Ord[];
   session: string;
   rules: string;
+  option_positions: OptPos[];
+  option_long_value: number;
+  option_short_value: number;
+  option_requirement: number;
+  option_requirement_detail: Record<string, { requirement: number | null; detail: string }>;
+  option_errors: string[];
+  combos_working: Combo[];
+  option_rules: string;
+}
+interface OptPos {
+  contract: string; underlying: string; kind: string; strike: number; expiry: string; qty: number; avg_cost: number;
+  mark: number | null; mark_basis: string; market_value: number | null; unrealized: number | null;
+  quote: { bid: number | null; ask: number | null; last: number | null; fetched: string; source: string; delay: string } | null;
+}
+interface Combo {
+  id: number; underlying: string; legs: { kind: string; side: string; ratio: number; contract: string; strike: number | null; expiry: string | null }[];
+  quantity: number; order_type: string; limit_net: number | null; tif: string; status: string; reason: string | null; strategy: string | null;
+  created: number; filled_at: number | null; fill_net: number | null;
 }
 
-const TABS = ["POSITIONS", "ORDERS", "HISTORY", "FILLS", "ACTIVITY", "JOURNAL", "PERFORMANCE", "SETTINGS"] as const;
+const TABS = ["POSITIONS", "OPTIONS", "ORDERS", "HISTORY", "FILLS", "ACTIVITY", "JOURNAL", "PERFORMANCE", "SETTINGS"] as const;
 const sideLabel = (s: string) => s.replace(/_/g, " ").toUpperCase();
 const ts = (t: number | null) => (t ? fmtTime(new Date(t * 1000).toISOString(), true) : "—");
 const orderDesc = (o: Ord) =>
@@ -139,6 +157,10 @@ export default function PAPER({ panel }: FnProps) {
           <Stat label="CASH" value={<span className={v.cash < 0 ? "down" : ""}>{fmt(v.cash)}</span>} />
           <Stat label="BUYING POWER" value={v.buying_power == null ? "N/A" : fmt(v.buying_power)} tip={v.account.account_type === "margin" ? "(equity − Reg T initial requirement) ÷ 50%" : "cash (no leverage in a cash account)"} />
           <Stat label="LONG / SHORT" value={`${fmt(v.long_value)} / ${fmt(v.short_value)}`} />
+          {(v.option_positions.length > 0 || v.combos_working.length > 0) && (
+            <Stat label="OPTIONS (LONG / SHORT / REQ.)" value={`${fmt(v.option_long_value)} / ${fmt(v.option_short_value)} / ${fmt(v.option_requirement)}`}
+              tip={`Marked at mid of the latest option quotes (delayed ≥15 min). Requirement = worst-case settlement loss at expiration${v.account.account_type === "cash" ? " (reserved from cash)" : " (added to the margin requirement)"}.`} />
+          )}
           <Stat label="DAY P&L" value={<span className={cls(v.day_pnl)}>{v.day_pnl == null ? "N/A" : fmtChg(v.day_pnl)}</span>} tip={v.day_pnl_basis} />
           <Stat label="TOTAL P&L" value={<span className={cls(v.total_pnl)}>{v.total_pnl == null ? "N/A" : `${fmtChg(v.total_pnl)} (${fmtPct((v.total_pnl / v.account.starting_cash) * 100)})`}</span>} tip={`vs starting cash ${fmt(v.account.starting_cash)}`} />
           {v.account.account_type === "margin" && (
@@ -156,6 +178,8 @@ export default function PAPER({ panel }: FnProps) {
     switch (tab) {
       case "POSITIONS":
         return <Positions v={v} onSelect={(s) => setTicker(panel, s)} onTicket={(s, side) => run(panel, `${s} TICKET ${side}`)} />;
+      case "OPTIONS":
+        return <Options v={v} base={base!} tick={tick} refresh={refresh} onStrat={(u) => run(panel, `${u} STRAT`)} />;
       case "ORDERS":
         return <Orders rows={v.working} working refresh={refresh} />;
       case "HISTORY":
@@ -469,6 +493,7 @@ function Settings({ v, refresh, onDeleted }: { v: View; refresh: () => void; onD
         <div className="kv">
           {num("commission_per_trade", "Commission per trade ($)")}
           {num("commission_per_share", "Commission per share ($)")}
+          {num("commission_per_contract", "Commission per option contract ($)")}
           {chk("reg_fees", "Apply SEC + FINRA TAF fees on sales", "SEC Section 31 fee on sale proceeds + FINRA Trading Activity Fee per share sold")}
           {num("sec_fee_rate", "SEC fee rate (× proceeds)", "Default 0.0000278 ($27.80 per $1M, 2024 schedule) — check the current rate")}
           {num("taf_per_share", "FINRA TAF per share ($)", "Default $0.000166 (2024 schedule)")}
@@ -520,6 +545,67 @@ function Settings({ v, refresh, onDeleted }: { v: View; refresh: () => void; onD
         <div className="section-h">SIMULATION RULES</div>
         <div className="desc muted" style={{ fontSize: 11 }}>{v.rules}</div>
       </div>
+    </div>
+  );
+}
+
+
+function Options({ v, base, tick, refresh, onStrat }: { v: View; base: string; tick: number; refresh: () => void; onStrat: (u: string) => void }) {
+  const hist = useApi<{ combos: Combo[] }>(`${base}/combos?t=${tick}`, 15000);
+  const [msg, setMsg] = useState<string | null>(null);
+  const cols: Col<OptPos>[] = [
+    { key: "contract", label: "Contract", kind: "text", width: 170, render: (p) => <span className="label">{p.underlying} {p.expiry} {p.strike} {p.kind.toUpperCase()}</span>, tip: (p) => p.contract },
+    { key: "qty", label: "Contracts", kind: "num", width: 80, render: (p) => <span className={p.qty < 0 ? "down" : ""}>{fmt(p.qty, 0)}{p.qty < 0 ? " (short)" : ""}</span> },
+    { key: "avg_cost", label: "Avg price", kind: "price", width: 80 },
+    { key: "mark", label: "Mark", kind: "price", width: 80, render: (p) => (p.mark == null ? <span className="na" data-tip={p.mark_basis}>N/A</span> : <span>{fmt(p.mark)}</span>),
+      tip: (p) => (p.quote ? `${p.mark_basis} · bid ${p.quote.bid ?? "—"} / ask ${p.quote.ask ?? "—"} · last ${p.quote.last ?? "—"}\nfetched ${fmtTime(p.quote.fetched, true)} · ${p.quote.source}\n${p.quote.delay}` : p.mark_basis) },
+    { key: "market_value", label: "Value", kind: "num", width: 100, tip: () => "contracts × 100 × mark (computed)" },
+    { key: "unrealized", label: "Unreal P&L", kind: "chg", width: 100, color: true, tip: () => "(mark − avg price) × contracts × 100 (computed)" },
+    { key: "act", label: "", kind: "text", width: 90, get: () => null, render: (p) => (
+      <button className="btn sm" onClick={async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Close ${p.contract} at market (natural price, next regular session if closed)?`)) return;
+        try { const r = await post<Combo>(`${base}/options/close`, { contract: p.contract }); setMsg(`Close order #${r.id}: ${r.status} — ${r.reason}`); refresh(); }
+        catch (er: any) { setMsg(er.message); }
+      }}>CLOSE</button>) },
+  ];
+  const combos = hist.data?.combos ?? [];
+  const legsTxt = (c: Combo) => c.legs.map((l) => `${l.side.toUpperCase()} ${l.ratio * c.quantity} ${l.kind === "stock" ? "sh" : `${l.expiry} ${l.strike} ${l.kind.toUpperCase()}`}`).join(" · ");
+  return (
+    <div className="pad">
+      <div className="toolbar" style={{ position: "static", padding: 0 }}>
+        <span className="tag stale" data-tip={v.option_rules}>SIMULATED</span>
+        <span className="label">OPTION POSITIONS</span>
+        <span className="muted" data-tip={v.option_rules}>rules ⓘ</span>
+        <span style={{ marginLeft: "auto" }} />
+        <button className="btn sm" onClick={() => onStrat(v.option_positions[0]?.underlying ?? "SPY")}>NEW STRATEGY (STRAT)</button>
+      </div>
+      {msg && <div className="muted">{msg}</div>}
+      {v.option_errors.map((e) => <div key={e} className="warn">⚠ {e}</div>)}
+      {v.option_positions.length ? (
+        <div style={{ height: Math.min(300, 60 + v.option_positions.length * 22) }}>
+          <DataTable rows={v.option_positions} cols={cols} rowKey={(p) => p.contract} filename="paper-options" />
+        </div>
+      ) : <div className="empty">No option positions. Build one in STRAT and use SEND TO PAPER.</div>}
+      {Object.entries(v.option_requirement_detail).map(([u, d]) => (
+        <div key={u} className="muted">{u}: requirement {d.requirement == null ? "N/A" : `$${fmt(d.requirement)}`} — {d.detail}</div>
+      ))}
+      <div className="section-h" style={{ marginTop: 8 }}>COMBO ORDERS</div>
+      {combos.length === 0 && <div className="empty">No combo orders yet</div>}
+      {combos.map((c) => (
+        <div key={c.id} style={{ display: "flex", gap: 8, alignItems: "baseline", borderBottom: "1px solid var(--line)", padding: "2px 0", flexWrap: "wrap" }}>
+          <span className="muted">#{c.id}</span>
+          <span className={c.status === "filled" ? "up" : c.status === "working" ? "label" : "muted"}>{c.status.toUpperCase()}</span>
+          <span className="label">{c.underlying}</span>
+          <span>{legsTxt(c)}</span>
+          <span className="muted">{c.order_type === "limit" ? `limit ${fmtChg(c.limit_net)}` : "market"} · {c.tif}</span>
+          {c.fill_net != null && <span>filled at {fmtChg(c.fill_net)} {ts(c.filled_at)}</span>}
+          <span className="muted" style={{ flex: 1 }}>{c.reason}</span>
+          {c.status === "working" && (
+            <button className="btn sm" onClick={async () => { try { await del(`/api/paper/combos/${c.id}`); refresh(); hist.reload(); } catch (e: any) { setMsg(e.message); } }}>CANCEL</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

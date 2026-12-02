@@ -41,3 +41,29 @@ class Treasury:
             raise NotFound(NAME, f"no yield curve data for {y}")
         rows.sort(key=lambda x: x["date"])
         return Sourced(rows, eod_meta(NAME, as_of=rows[-1]["date"], note="Daily Treasury par yield curve rates (%)"))
+
+
+# Fallback: the same par yield curve as republished by the Federal Reserve (H.15 "Treasury constant maturity"),
+# from FRED's keyless CSV. Used when Treasury.gov's own download is unavailable. 2- and 4-month have no FRED series.
+FRED_SERIES = {"1 Mo": "DGS1MO", "1.5 Month": "DGS1_5MO", "3 Mo": "DGS3MO", "6 Mo": "DGS6MO", "1 Yr": "DGS1", "2 Yr": "DGS2",
+               "3 Yr": "DGS3", "5 Yr": "DGS5", "7 Yr": "DGS7", "10 Yr": "DGS10", "20 Yr": "DGS20", "30 Yr": "DGS30"}
+FRED_NAME = "FRED (Fed H.15 Treasury constant maturity)"
+
+
+async def year_from_fred(fred, y: int) -> Sourced:
+    import asyncio
+    labels = list(FRED_SERIES)
+    res = await asyncio.gather(*(fred.observations_csv(FRED_SERIES[l], f"{y}-01-01") for l in labels), return_exceptions=True)
+    by_date: dict[str, dict] = {}
+    for l, r in zip(labels, res):
+        if isinstance(r, Exception):
+            continue
+        for o in r.data:
+            if o["date"].startswith(str(y)):
+                by_date.setdefault(o["date"], {})[l] = o["value"]
+    rows = [{"date": d, "yields": {col: v.get(col) for col, _ in TENORS}} for d, v in sorted(by_date.items()) if v.get("10 Yr") is not None]
+    if not rows:
+        raise NotFound(FRED_NAME, f"no constant-maturity yields for {y}")
+    return Sourced(rows, eod_meta(FRED_NAME, as_of=rows[-1]["date"],
+                                  note="Treasury par yields as published in the Fed's H.15 release (FRED); Treasury.gov download unavailable. "
+                                       "2- and 4-month tenors are not in H.15."))

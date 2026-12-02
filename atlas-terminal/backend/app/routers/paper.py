@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from ..services import paper as PA
+from ..services import paper_options as PO
 from .common import sym
 
 router = APIRouter(prefix="/api/paper")
@@ -150,3 +151,36 @@ async def modify(oid: int, body: OrderPatch):
 async def cancel(oid: int):
     await PA.cancel_order(oid)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ options / multi-leg combos (SIMULATED)
+class CloseIn(BaseModel):
+    contract: str
+    order_type: str = "market"
+    limit_net: float | None = None
+
+
+@router.post("/accounts/{aid}/combo/preview")
+async def combo_preview(aid: int, body: dict):
+    return await PO.preview_combo(aid, body)
+
+
+@router.post("/accounts/{aid}/combos")
+async def combo_submit(aid: int, body: dict):
+    return await PO.submit_combo(aid, body)
+
+
+@router.get("/accounts/{aid}/combos")
+async def combo_list(aid: int):
+    return {"combos": await PO.combos(aid)}
+
+
+@router.delete("/combos/{cid}")
+async def combo_cancel(cid: int):
+    await PO.cancel_combo(cid)
+    return {"ok": True}
+
+
+@router.post("/accounts/{aid}/options/close")
+async def option_close(aid: int, body: CloseIn):
+    return await PO.close_position(aid, body.contract, body.order_type, body.limit_net)
