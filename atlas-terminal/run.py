@@ -205,6 +205,21 @@ def ensure_backend() -> None:
         if r.returncode:
             die("pip install failed (see output above)")
         stamp.write_text(want)
+    # Quick offline self-test of the data stack (pandas / time zones) so a broken install is reported here,
+    # not as "N/A — SystemError" in every Yahoo-backed panel.
+    r = subprocess.run([str(py), str(ROOT / "tools" / "doctor.py"), "--offline", "--quiet"], capture_output=True, text=True)
+    if r.returncode:
+        say("WARNING: the Python data libraries failed a self-test - Yahoo-based data (indices, bid/ask, history) "
+            "will show N/A.\n" + (r.stdout + r.stderr).strip()[-1500:] + "\n"
+            "  Fix: close Atlas, delete the .venv folder in this folder, and start again. "
+            "Details: python run.py --doctor")
+
+
+def run_doctor() -> int:
+    """`python run.py --doctor`: versions + offline and live Yahoo checks, with full errors (no keys printed)."""
+    check_versions()
+    ensure_backend()
+    return subprocess.run([str(venv_python()), str(ROOT / "tools" / "doctor.py")]).returncode
 
 
 def ensure_frontend(npm: str, force: bool) -> None:
@@ -396,6 +411,8 @@ def main() -> None:
         return remove_shortcut()
     if "--stop" in args:
         return stop_server()
+    if "--doctor" in args:
+        sys.exit(run_doctor())
     if "--install-autostart" in args:
         return install_autostart()
     if "--remove-autostart" in args:

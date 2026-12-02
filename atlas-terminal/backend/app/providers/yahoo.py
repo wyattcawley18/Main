@@ -113,6 +113,7 @@ class Yahoo:
     def __init__(self):
         self.bucket = TokenBucket(NAME, rate=60, per=60, capacity=15)
         self._data = None
+        self._logged: set[str] = set()
 
     def _yf(self):
         if self._data is None:
@@ -131,6 +132,9 @@ class Yahoo:
             if "Too Many Requests" in msg or "Rate limit" in msg or "429" in msg:
                 self.bucket.penalize(60)
                 raise RateLimited(NAME, "Yahoo rate limited the request")
+            if type(e).__name__ not in self._logged:              # full traceback once per error type, in the server log
+                self._logged.add(type(e).__name__)
+                log.warning("Yahoo call %s failed", getattr(fn, "__name__", "?"), exc_info=True)
             raise ProviderDown(NAME, f"{type(e).__name__}: {msg[:120]}")
 
     def _get_json_sync(self, url: str, params: dict) -> dict:

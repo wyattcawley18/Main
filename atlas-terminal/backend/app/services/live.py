@@ -23,6 +23,15 @@ FINNHUB_PER_LOOP = 2
 WS_MAX_SYMBOLS = 50
 
 
+def ws_eligible(sym: str) -> bool:
+    """Finnhub's free WebSocket streams US stocks only: no indices (^), FX/futures (=), crypto (-USD)
+    or exchange-suffixed listings (FTSEMIB.MI, VOD.L). US share classes like BRK.B are kept."""
+    if sym.startswith("^") or "=" in sym or sym.endswith("-USD"):
+        return False
+    base, dot, suffix = sym.partition(".")
+    return not dot or suffix in {"A", "B", "C", "K"}       # share classes; .L/.T/.V/.MI/.TO… are other exchanges
+
+
 class Hub:
     def __init__(self) -> None:
         self.clients: dict[WebSocket, set[str]] = {}
@@ -146,7 +155,7 @@ class Hub:
         conn = self._ws_conn
         if conn is None:
             return
-        want = {s for s in self.symbols() if not (s.startswith("^") or "=" in s or s.endswith("-USD"))}
+        want = {s for s in self.symbols() if ws_eligible(s)}
         want = set(sorted(want)[:WS_MAX_SYMBOLS])
         try:
             for s in want - self._ws_subscribed:

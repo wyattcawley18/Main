@@ -26,7 +26,21 @@ Next time, just double-click `start.bat` again — it starts in seconds.
 **macOS / Linux:** same steps, but run `./start.sh` in a terminal from the `atlas-terminal` folder.
 
 Start-script options: `--setup` (re-enter API keys), `--no-browser`, `--port 9000`, `--rebuild`,
-`--dev` (Vite hot reload on :5173).
+`--dev` (Vite hot reload on :5173), `--doctor` (check the data libraries, see below).
+
+### If panels show "N/A — Yahoo (yfinance): SystemError …"
+
+That means the Python data libraries on this PC are broken or mismatched (indices, bid/ask, VWAP, 52-week
+range and long history come from Yahoo, so they all show N/A). Atlas pins every library to the versions it is
+tested with (`backend/requirements.txt`), and checks them each time it starts. To fix:
+
+1. Close Atlas (close the black window, or `python run.py --stop` if you use the desktop shortcut).
+2. Delete the **`.venv`** folder inside `atlas-terminal`.
+3. Double-click `start.bat` again — the libraries reinstall at the tested versions (a minute or two).
+
+`python run.py --doctor` prints the library versions and runs offline + live Yahoo checks; if one fails it
+shows the full error (no keys or personal data are printed). Python 3.12–3.15 on Windows x64 or ARM is
+supported (3.11 works on x64).
 
 ## 2. API keys (all free)
 
@@ -207,6 +221,9 @@ alerts and saved screens live in the same database.
 .venv/bin/python -m pytest backend/tests        # Windows: .venv\Scripts\python -m pytest backend\tests
 cd frontend && npm test
 ```
+
+`python run.py --doctor` checks the installed data stack (pandas / numpy / dateutil / yfinance) offline and
+against Yahoo live.
 
 The backend suite never touches the network (HTTP is mocked) and covers rate limiting, fallback,
 missing-data, stale/negative caching, every provider's error handling, and each function's data layer.
