@@ -83,6 +83,18 @@ CREATE TABLE IF NOT EXISTS paper_combo_orders (
     status TEXT NOT NULL, reason TEXT, strategy TEXT, created REAL NOT NULL DEFAULT (unixepoch()),
     updated REAL NOT NULL DEFAULT (unixepoch()), filled_at REAL, fill_net REAL);
 CREATE INDEX IF NOT EXISTS paper_combo_status ON paper_combo_orders(status);
+CREATE TABLE IF NOT EXISTS ledger_tx (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, portfolio TEXT NOT NULL DEFAULT 'Main', date TEXT NOT NULL, type TEXT NOT NULL,
+    symbol TEXT, qty REAL, price REAL, amount REAL, fees REAL NOT NULL DEFAULT 0, lots TEXT, note TEXT, source TEXT,
+    ext_id TEXT, meta TEXT, created REAL NOT NULL DEFAULT (unixepoch()));
+CREATE INDEX IF NOT EXISTS ledger_tx_pf ON ledger_tx(portfolio, date);
+CREATE TABLE IF NOT EXISTS ledger_dismissed (portfolio TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (portfolio, key));
+CREATE TABLE IF NOT EXISTS alert_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id INTEGER, kind TEXT NOT NULL, symbol TEXT, title TEXT NOT NULL,
+    message TEXT, data TEXT, dedupe_key TEXT UNIQUE, delivery TEXT, at REAL NOT NULL DEFAULT (unixepoch()));
+CREATE INDEX IF NOT EXISTS alert_events_at ON alert_events(at);
+CREATE TABLE IF NOT EXISTS briefs (
+    day TEXT PRIMARY KEY, generated_at REAL NOT NULL, trigger TEXT, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS paper_equity (
     account_id INTEGER NOT NULL, day TEXT NOT NULL, equity REAL NOT NULL, cash REAL NOT NULL,
     complete INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (account_id, day));
@@ -112,6 +124,10 @@ class Database:
         cols = {r[1] for r in await (await self._conn.execute("PRAGMA table_info(paper_fills)")).fetchall()}
         if "combo_id" not in cols:
             await self._conn.execute("ALTER TABLE paper_fills ADD COLUMN combo_id INTEGER")
+        acols = {r[1] for r in await (await self._conn.execute("PRAGMA table_info(alerts)")).fetchall()}
+        for col in ("params", "channels", "last_state"):
+            if col not in acols:
+                await self._conn.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
 
     async def close(self) -> None:
         if self._conn:
@@ -125,8 +141,14 @@ class Database:
 
     async def execute(self, sql: str, params: tuple | list = ()) -> int:
         async with self._lock:
-            cur = await self.conn.execute(sql, params)
-            await self.conn.commit()
+            try:
+                cur = await self.conn.execute(sql, params)
+                await self.conn.commit()
+            except Exception:
+                # sqlite3 opens an implicit transaction before a write; a failed write (e.g. a UNIQUE conflict)
+                # must not leave it open, or the next BEGIN fails with "transaction within a transaction"
+                await self.conn.rollback()
+                raise
             return cur.lastrowid or cur.rowcount
 
     def tx(self):

@@ -16,7 +16,7 @@ from .config import APP_NAME, ROOT, settings
 from .core import db as dbmod
 from .core import http
 from .core.models import DataUnavailable
-from .routers import company, equity, market, markets, ownership13, paper, research, strat, tools, user
+from .routers import company, equity, market, markets, ownership13, paper, phase_e, research, strat, tools, user
 from .services import userdata
 from .services.live import hub
 
@@ -35,6 +35,8 @@ async def lifespan(app: FastAPI):
         await fn()
     from .services.inst import migrate_cins
     await migrate_cins()
+    from .services.ledger import migrate_positions
+    await migrate_positions()
     from .services.tools import alert_engine
     await alert_engine.reload()
     alert_engine.broadcast = hub.broadcast_all
@@ -51,12 +53,18 @@ async def lifespan(app: FastAPI):
     collector.alert_broadcast = hub.broadcast_all
     if not os.getenv("ATLAS_NO_WARM"):
         collector.start()
+        alert_engine.start()
+        from .services.brief import scheduler as brief_scheduler
+        brief_scheduler.start()
     from .services.monitors import warm
     warm_task = asyncio.create_task(warm() if not os.getenv("ATLAS_NO_WARM") else asyncio.sleep(0))
     log.info("%s backend ready on http://localhost:%s", APP_NAME, settings.port)
     yield
     warm_task.cancel()
     await collector.stop()
+    await alert_engine.stop()
+    from .services.brief import scheduler as brief_scheduler
+    await brief_scheduler.stop()
     await hub.stop()
     await http.close()
     if dbmod.db:
@@ -86,7 +94,7 @@ async def bad_value(request: Request, exc: ValueError):
     return JSONResponse(status_code=400, content=content)
 
 
-for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, ownership13.router, research.router, strat.router, user.router):
+for r in (market.router, company.router, equity.router, markets.router, tools.router, paper.router, ownership13.router, research.router, strat.router, phase_e.router, user.router):
     app.include_router(r)
 
 

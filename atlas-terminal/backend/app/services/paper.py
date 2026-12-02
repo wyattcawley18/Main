@@ -725,6 +725,12 @@ class PaperEngine:
         await self.process()
 
     async def _notify(self, payload: dict) -> None:
+        if payload.get("type") == "paper_fill":
+            try:
+                from .alerting import alert_engine
+                await alert_engine.on_paper_fill(payload["fill"])
+            except Exception:
+                log.exception("paper fill alert hook failed")
         if self.broadcast:
             try:
                 await self.broadcast(payload)

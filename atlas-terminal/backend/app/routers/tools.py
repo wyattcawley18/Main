@@ -92,20 +92,42 @@ async def port_delete(pid: int):
 
 
 class AlertIn(BaseModel):
-    symbol: str
+    symbol: str | None = None
     kind: str
-    value: float
+    value: float | None = None
     note: str | None = None
+    params: dict | None = None
+    channels: dict | None = None
+
+
+class ChannelsIn(BaseModel):
+    ntfy: bool = False
+    email: bool = False
+
+
+class ActiveIn(BaseModel):
+    active: bool
 
 
 @router.get("/alerts")
 async def alerts():
-    return {"alerts": await T.list_alerts(), "kinds": T.ALERT_KINDS}
+    from ..services import alerting as A
+    return {"alerts": await T.list_alerts(), "kinds": T.ALERT_KINDS,
+            "kind_info": {k: {"label": v[0], "needs_ticker": v[1], "one_shot": v[2]} for k, v in A.KINDS.items()},
+            "delivery": A.delivery_config()}
+
+
+@router.get("/alerts/events")
+async def alert_events(limit: int = Query(300, ge=1, le=2000)):
+    from ..services import alerting as A
+    return {"events": await A.events(limit)}
 
 
 @router.post("/alerts")
 async def alert_add(body: AlertIn):
-    return {"id": await T.create_alert(sym(body.symbol), body.kind, body.value, body.note)}
+    needs = T.KINDS.get(body.kind, ("", False))[1]
+    return {"id": await T.create_alert(sym(body.symbol) if needs and body.symbol else body.symbol, body.kind, body.value, body.note,
+                                       body.params, body.channels)}
 
 
 @router.delete("/alerts/{aid}")
@@ -117,4 +139,31 @@ async def alert_delete(aid: int):
 @router.post("/alerts/{aid}/rearm")
 async def alert_rearm(aid: int):
     await T.rearm_alert(aid)
+    return {"ok": True}
+
+
+@router.put("/alerts/{aid}/channels")
+async def alert_channels(aid: int, body: ChannelsIn):
+    from ..services import alerting as A
+    await A.update_channels(aid, body.model_dump())
+    return {"ok": True}
+
+
+@router.put("/alerts/{aid}/active")
+async def alert_active(aid: int, body: ActiveIn):
+    from ..services import alerting as A
+    await A.set_active(aid, body.active)
+    return {"ok": True}
+
+
+@router.post("/alerts/test/{channel}")
+async def alert_test(channel: str):
+    from ..services import alerting as A
+    return {"result": await A.test_delivery(channel)}
+
+
+@router.post("/alerts/check")
+async def alert_check():
+    from ..services import alerting as A
+    await A.alert_engine.check_events(force=True)
     return {"ok": True}

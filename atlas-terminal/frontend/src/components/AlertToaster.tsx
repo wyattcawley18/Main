@@ -10,6 +10,7 @@ interface Fired {
   change_pct: number | null;
   meta?: { source?: string };
   note?: string | null;
+  message?: string | null;
 }
 
 /** Shows triggered alerts as on-screen toasts and (if permitted) browser notifications. */
@@ -18,7 +19,7 @@ export function AlertToaster() {
   useEffect(() => {
     const on = (e: Event) => {
       const a = (e as CustomEvent).detail.alert as Fired;
-      const text = `${a.symbol}: ${a.label} ${a.value} — last ${fmt(a.triggered_price)} (${fmtPct(a.change_pct)})`;
+      const text = a.message ? `${a.label} — ${a.message}` : `${a.symbol}: ${a.label} ${a.value} — last ${fmt(a.triggered_price)} (${fmtPct(a.change_pct)})`;
       setItems((x) => [...x, { ...a, key: Date.now() + Math.random() }].slice(-5));
       try {
         if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(`${document.title} alert`, { body: `${text}${a.note ? `\n${a.note}` : ""}` });

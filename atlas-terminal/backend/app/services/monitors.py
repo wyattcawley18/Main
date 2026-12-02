@@ -139,7 +139,8 @@ async def curve() -> dict:
     spread = [{"date": r["date"], "value": round(r["yields"]["10 Yr"] - r["yields"]["2 Yr"], 4)}
               for r in rows if r["yields"].get("10 Yr") is not None and r["yields"].get("2 Yr") is not None]
     from ..providers.treasury import TENORS
-    return {"tenors": [{"label": t, "years": yrs} for t, yrs in TENORS], "latest": latest, "overlays": overlays,
+    return {"tenors": [{"label": t, "years": yrs} for t, yrs in TENORS], "latest": latest, "previous": rows[-2] if len(rows) > 1 else None,
+            "overlays": overlays,
             "spread_2s10s": spread, "meta": meta.to_dict(),
             "partial": "previous-year data unavailable" if isinstance(prev, Exception) else None}
 

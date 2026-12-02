@@ -9,6 +9,7 @@ Coverage grows while the terminal runs; the UI shows exactly which window has be
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -246,30 +247,41 @@ class Collector:
             self.state["running"] = False
 
     async def _maybe_alert(self, rows: list[dict]) -> None:
-        cfg = await alert_config()
-        if not cfg["enabled"] or not self.alert_broadcast:
-            return
-        mine = await my_symbols("holdings")
-        for r in rows:
-            if r["code"] == "P" and not r["derivative"] and r["ticker"] in mine and (r["value"] or 0) >= cfg["min_value"]:
-                await self.alert_broadcast({"type": "alert", "alert": {
-                    "id": 0, "symbol": r["ticker"], "label": "Insider purchase ≥", "value": cfg["min_value"],
-                    "triggered_price": r["price"], "change_pct": None, "meta": {"source": "SEC EDGAR Form 4"},
-                    "note": f"{r['owner']} ({r['roles'] or 'insider'}) bought {r['shares']:,.0f} sh = ${r['value']:,.0f} on {r['tx_date']}"}})
+        from .alerting import alert_engine
+        await alert_engine.on_insider(rows)
 
 
 collector = Collector()
 
 
 # ------------------------------------------------------------------ queries
+async def _insider_alert_row() -> dict | None:
+    return await get_db().fetchone("SELECT * FROM alerts WHERE kind='insider_buy' ORDER BY id LIMIT 1")
+
+
 async def alert_config() -> dict:
-    return {"enabled": False, "min_value": 100_000.0, **(await get_db().kv_get("insd:alert", {}) or {})}
+    """INSD's alert switch is the (first) 'insider purchase' alert in ALRT, so both screens show the same setting."""
+    r = await _insider_alert_row()
+    if not r:
+        return {"enabled": False, "min_value": 100_000.0}
+    p = json.loads(r.get("params") or "{}") or {}
+    return {"enabled": bool(r["active"]), "min_value": float(p.get("min_value", r["value"] or 0)), "alert_id": r["id"]}
 
 
 async def set_alert_config(enabled: bool, min_value: float) -> None:
+    from .alerting import alert_engine, insert_alert
     if min_value < 0:
         raise ValueError("minimum value must be ≥ 0")
-    await get_db().kv_set("insd:alert", {"enabled": bool(enabled), "min_value": float(min_value)})
+    r = await _insider_alert_row()
+    if r:
+        await get_db().execute("UPDATE alerts SET active=?, value=?, params=? WHERE id=?",
+                               (1 if enabled else 0, float(min_value), json.dumps({"min_value": float(min_value)}), r["id"]))
+        await alert_engine.reload()
+    else:
+        aid = await insert_alert("*HOLDINGS", "insider_buy", float(min_value), "from INSD", {"min_value": float(min_value)}, {})
+        if not enabled:
+            await get_db().execute("UPDATE alerts SET active=0 WHERE id=?", (aid,))
+            await alert_engine.reload()
 
 
 async def my_symbols(scope: str) -> set[str]:

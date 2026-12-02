@@ -467,11 +467,13 @@ async def test_live_poll_feed_down_keeps_state_and_reports(col):
 
 @respx.mock
 async def test_insider_buy_alert_only_for_holdings_above_threshold(col):
+    from app.services.alerting import alert_engine
     sent = []
 
     async def bc(m):
         sent.append(m)
-    col.alert_broadcast = bc
+    alert_engine.broadcast = bc
+    await alert_engine.reload()
     await get_db().execute("INSERT INTO positions(symbol, qty, cost) VALUES('ACME', 1, 1)")
     await col.ingest([mock_doc(1, shares="10000", price="20")], live=True)
     assert sent == []  # alerts are off by default
@@ -480,7 +482,8 @@ async def test_insider_buy_alert_only_for_holdings_above_threshold(col):
     await col.ingest([mock_doc(3, shares="10", price="20", owner="SMALL")], live=True)            # $200
     await col.ingest([mock_doc(4, ticker="NOTMINE", shares="10000", price="20")], live=True)
     await col.ingest([mock_doc(5, shares="10000", price="20", owner="BACKFILL")], live=False)    # backfill never alerts
-    assert len(sent) == 1 and "BIG BUYER" in sent[0]["alert"]["note"] and sent[0]["alert"]["symbol"] == "ACME"
+    assert len(sent) == 1 and "BIG BUYER" in sent[0]["alert"]["message"] and "ACME" in sent[0]["alert"]["label"]
+    assert (await D.alert_config())["enabled"] is True
     with pytest.raises(ValueError):
         await D.set_alert_config(True, -1)
 

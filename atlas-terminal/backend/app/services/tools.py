@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -232,26 +233,25 @@ async def portfolios() -> list[str]:
 
 
 async def add_position(portfolio: str, symbol: str, qty: float, cost: float, opened: str | None) -> int:
+    """Kept for compatibility: records a BUY in the ledger (positions are derived from the ledger)."""
+    from . import ledger
     if qty == 0:
         raise ValueError("quantity must be non-zero")
     if cost < 0:
         raise ValueError("cost must be ≥ 0")
-    return await get_db().execute("INSERT INTO positions(portfolio, symbol, qty, cost, opened) VALUES(?,?,?,?,?)",
-                                  (portfolio.strip()[:40] or "Main", symbol, qty, cost, opened))
+    if qty < 0:
+        raise ValueError("short positions aren't supported in the PORT ledger — record buys and sells")
+    return await ledger.add_tx(portfolio, {"type": "buy", "date": (opened or date.today().isoformat())[:10], "symbol": symbol, "qty": qty,
+                                           "price": cost, "meta": {"date_unknown": not opened},
+                                           "note": None if opened else "purchase date not given"})
 
 
 async def update_position(pid: int, qty: float | None, cost: float | None, opened: str | None) -> None:
-    db = get_db()
-    if qty is not None:
-        await db.execute("UPDATE positions SET qty=? WHERE id=?", (qty, pid))
-    if cost is not None:
-        await db.execute("UPDATE positions SET cost=? WHERE id=?", (cost, pid))
-    if opened is not None:
-        await db.execute("UPDATE positions SET opened=? WHERE id=?", (opened or None, pid))
+    raise ValueError("positions are derived from the transaction ledger — edit the transaction instead")
 
 
 async def delete_position(pid: int) -> None:
-    await get_db().execute("DELETE FROM positions WHERE id=?", (pid,))
+    raise ValueError("positions are derived from the transaction ledger — delete or sell via a transaction instead")
 
 
 async def _sector(symbol: str) -> str | None:
@@ -375,71 +375,54 @@ async def portfolio_risk(portfolio: str = "Main", period: str = "1Y", benchmark:
                       "beta = cov(rp, rb)/var(rb); Sharpe = (annualised mean daily return − 3M T-bill) / annualised volatility"}
 
 
-# ================================================================== ALRT
-ALERT_KINDS = {"above": "Price ≥", "below": "Price ≤", "pct_up": "Day change ≥ +%", "pct_down": "Day change ≤ −%"}
+# ================================================================== ALRT (engine lives in alerting.py)
+from .alerting import (ALERT_KINDS, KINDS, AlertEngine, alert_engine, delete_alert, insert_alert,  # noqa: E402,F401
+                       list_alerts, rearm_alert)
 
 
-class AlertEngine:
-    """Evaluated on every quote poll by the live hub (only while the app is running)."""
-
-    def __init__(self) -> None:
-        self.active: list[dict] = []
-        self.broadcast = None  # set by main: async fn(payload)
-
-    async def reload(self) -> None:
-        self.active = await get_db().fetchall("SELECT * FROM alerts WHERE active=1")
-
-    def symbols(self) -> set[str]:
-        return {a["symbol"] for a in self.active}
-
-    async def __call__(self, quotes: dict[str, dict]) -> None:
-        fired = []
-        for a in list(self.active):
-            q = (quotes.get(a["symbol"]) or {}).get("data") or {}
-            last, pct = q.get("last"), q.get("change_pct")
-            hit = ((a["kind"] == "above" and last is not None and last >= a["value"]) or
-                   (a["kind"] == "below" and last is not None and last <= a["value"]) or
-                   (a["kind"] == "pct_up" and pct is not None and pct >= a["value"]) or
-                   (a["kind"] == "pct_down" and pct is not None and pct <= -abs(a["value"])))
-            if hit:
-                fired.append((a, last, pct, (quotes[a["symbol"]] or {}).get("meta")))
-        for a, last, pct, meta in fired:
-            await get_db().execute("UPDATE alerts SET active=0, triggered_at=unixepoch(), triggered_price=? WHERE id=?", (last, a["id"]))
-            log.info("alert %s fired: %s %s %s (last %s)", a["id"], a["symbol"], a["kind"], a["value"], last)
-            if self.broadcast:
-                await self.broadcast({"type": "alert", "alert": {**a, "triggered_price": last, "change_pct": pct, "meta": meta,
-                                                                  "triggered_at": iso(utcnow()), "label": ALERT_KINDS.get(a["kind"])}})
-        if fired:
-            await self.reload()
-
-
-alert_engine = AlertEngine()
-
-
-async def list_alerts() -> list[dict]:
-    return await get_db().fetchall("SELECT * FROM alerts ORDER BY active DESC, COALESCE(triggered_at, created) DESC")
-
-
-async def create_alert(symbol: str, kind: str, value: float, note: str | None) -> int:
-    if kind not in ALERT_KINDS:
-        raise ValueError(f"kind must be one of {', '.join(ALERT_KINDS)}")
-    if not math.isfinite(value) or (kind in ("above", "below") and value <= 0):
-        raise ValueError("value must be a positive number")
-    try:
-        await get_quote(symbol)
-    except DataUnavailable as e:
-        raise ValueError(f"cannot alert on {symbol}: {e.reason}")
-    aid = await get_db().execute("INSERT INTO alerts(symbol, kind, op, value, note) VALUES(?,?,?,?,?)",
-                                 (symbol, kind, ALERT_KINDS[kind], value, (note or "")[:200] or None))
-    await alert_engine.reload()
-    return aid
-
-
-async def delete_alert(aid: int) -> None:
-    await get_db().execute("DELETE FROM alerts WHERE id=?", (aid,))
-    await alert_engine.reload()
-
-
-async def rearm_alert(aid: int) -> None:
-    await get_db().execute("UPDATE alerts SET active=1, triggered_at=NULL, triggered_price=NULL WHERE id=?", (aid,))
-    await alert_engine.reload()
+async def create_alert(symbol: str | None, kind: str, value: float | None, note: str | None, params: dict | None = None,
+                       channels: dict | None = None) -> int:
+    """Validate and store an alert. Ticker alerts must have a real quote; event alerts validate their own inputs."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+    params = dict(params or {})
+    value = float(value) if value is not None else 0.0
+    if not math.isfinite(value):
+        raise ValueError("value must be a number")
+    needs_ticker = KINDS[kind][1]
+    if needs_ticker:
+        if not symbol:
+            raise ValueError("this alert needs a ticker")
+        if kind in ("above", "below") and value <= 0:
+            raise ValueError("value must be a positive number")
+        if kind == "ma_cross" and int(params.get("ma", 200)) not in (50, 200):
+            raise ValueError("moving average must be 50 or 200 days")
+        if kind == "ma_cross" and params.get("direction", "any") not in ("above", "below", "any"):
+            raise ValueError("direction must be above, below or any")
+        if kind == "volume_spike" and not (value or params.get("multiple")):
+            raise ValueError("give a volume multiple, e.g. 2 for 2× the 3-month average")
+        try:
+            await get_quote(symbol)
+        except DataUnavailable as e:
+            raise ValueError(f"cannot alert on {symbol}: {e.reason}")
+    elif kind == "earnings_soon":
+        if not 1 <= int(params.get("days") or value or 0) <= 60:
+            raise ValueError("days must be between 1 and 60")
+        symbol = "*HOLDINGS"
+    elif kind == "insider_buy":
+        if (params.get("min_value") or value) is None or float(params.get("min_value") or value) < 0:
+            raise ValueError("minimum $ value must be ≥ 0")
+        symbol = "*HOLDINGS"
+    elif kind == "filing_13f":
+        if not str(params.get("cik") or "").isdigit():
+            raise ValueError("choose a fund (CIK)")
+        symbol = f"CIK{int(params['cik'])}"
+    elif kind == "fred_release":
+        sid = str(params.get("series") or symbol or "").upper().strip()
+        if not re.fullmatch(r"[A-Z0-9_]{1,30}", sid):
+            raise ValueError("enter a FRED series id, e.g. CPIAUCSL")
+        params["series"] = sid
+        symbol = sid
+    elif kind == "paper_fill":
+        symbol = "*PAPER"
+    return await insert_alert(symbol, kind, value, note, params, channels)

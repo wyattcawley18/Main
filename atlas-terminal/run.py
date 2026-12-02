@@ -6,7 +6,10 @@
 3. installs frontend packages and builds the UI (re-builds only when sources change)
 4. starts the server and opens the browser
 Flags: --setup (re-run the API key prompts), --no-setup, --no-browser, --port N, --rebuild,
-       --dev (Vite hot reload on :5173 alongside the API)
+       --dev (Vite hot reload on :5173 alongside the API),
+       --install-autostart / --remove-autostart (Windows: start the server at login so alerts and the morning
+       brief keep running; uses Windows' own Task Scheduler via PowerShell and your installed Python — no new .exe),
+       --background (used by the login task: no browser, no prompts, no console window)
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 VENV = ROOT / ".venv"
 IS_WIN = os.name == "nt"
+BACKGROUND = False
 BRAND = json.loads((ROOT / "atlas.config.json").read_text(encoding="utf-8"))
 NAME = BRAND.get("app_name", "Atlas Terminal")
 
@@ -44,7 +48,7 @@ except Exception:
 
 def die(msg: str) -> None:
     say(f"ERROR: {msg}")
-    if IS_WIN:
+    if IS_WIN and not BACKGROUND:
         input("Press Enter to close...")
     sys.exit(1)
 
@@ -113,7 +117,16 @@ KEYS = [
     ("COINGECKO_API_KEY", "CoinGecko Demo key (optional, crypto)", "https://www.coingecko.com/en/developers/dashboard"),
     ("OPENFIGI_API_KEY", "OpenFIGI API key (optional, faster 13F ticker mapping)", "https://www.openfigi.com/api"),
     ("SEC_USER_AGENT", 'SEC contact, your name and email, e.g. "Jane Doe jane@example.com" (required by the SEC)', ""),
+    ("NTFY_TOPIC", "ntfy topic for phone alerts (optional) - install the free ntfy app and subscribe to a long random name, "
+                   "e.g. atlas-k7f3q9m2x8", "https://ntfy.sh"),
+    ("SMTP_HOST", "Email alerts (optional): your mail server, e.g. smtp.gmail.com", ""),
+    ("SMTP_PORT", "Email alerts: SMTP port (587 for STARTTLS, 465 for SSL)", ""),
+    ("SMTP_USER", "Email alerts: login (usually your email address)", ""),
+    ("SMTP_PASSWORD", "Email alerts: password - use an APP password (Gmail: myaccount.google.com/apppasswords), not your normal one", ""),
+    ("ALERT_EMAIL_TO", "Email alerts: where to send them", ""),
 ]
+PLAIN_KEYS = {"SEC_USER_AGENT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "ALERT_EMAIL_TO"}   # not secret: shown back in full
+HIDDEN_KEYS = {"SMTP_PASSWORD"}                                                          # typed without echo
 
 
 def read_env(path: Path) -> dict:
@@ -157,10 +170,14 @@ def ensure_env_file(force_setup: bool, no_setup: bool) -> None:
         if url:
             print(f"  Get one free at: {url}")
         if vals.get(key):
-            shown = vals[key] if key == "SEC_USER_AGENT" else f"set, ends in ...{vals[key][-3:]}"
+            shown = vals[key] if key in PLAIN_KEYS else ("set" if key in HIDDEN_KEYS else f"set, ends in ...{vals[key][-3:]}")
             print(f"  (currently {shown})")
         try:
-            v = input(f"  {key} = ").strip().strip('"').strip("'")
+            if key in HIDDEN_KEYS:
+                import getpass
+                v = getpass.getpass(f"  {key} (typing is hidden) = ").strip()
+            else:
+                v = input(f"  {key} = ").strip().strip('"').strip("'")
         except EOFError:
             break
         if v:
@@ -211,8 +228,58 @@ def port_free(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) != 0
 
 
+TASK_NAME = f"{NAME} (start at login)"
+
+
+def autostart_script() -> str:
+    """PowerShell that registers a per-user logon task running `pythonw run.py --background` (signed Python, no console)."""
+    pyw = VENV / "Scripts" / "pythonw.exe"
+
+    def q(x) -> str:
+        return "'" + str(x).replace("'", "''") + "'"
+    arg = '"' + str(ROOT / "run.py") + '" --background'
+    desc = "Starts " + NAME + " at login (alerts, morning brief). Remove with: python run.py --remove-autostart"
+    return (f"$a = New-ScheduledTaskAction -Execute {q(pyw)} -Argument {q(arg)} -WorkingDirectory {q(ROOT)}; "
+            f"$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; "
+            f"$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero); "
+            f"Register-ScheduledTask -TaskName {q(TASK_NAME)} -Action $a -Trigger $t -Settings $s "
+            f"-Description {q(desc)} -Force | Out-Null")
+
+
+def install_autostart() -> None:
+    if not IS_WIN:
+        die("--install-autostart is for Windows. On macOS/Linux add `python3 run.py --background` to your login items instead.")
+    if not (VENV / "Scripts" / "pythonw.exe").exists():
+        die("Run the normal start once first (it creates the .venv this task uses).")
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", autostart_script()], capture_output=True, text=True)
+    if r.returncode != 0:
+        die("could not create the login task: " + (r.stderr or r.stdout).strip()[:400])
+    say(f'Done: "{TASK_NAME}" will start {NAME} in the background each time you log in to Windows.')
+    say("Open it any time at http://localhost:" + str(BRAND.get("port", 8765)) + "/  -  remove with: python run.py --remove-autostart")
+
+
+def remove_autostart() -> None:
+    if not IS_WIN:
+        die("--remove-autostart is for Windows.")
+    name = TASK_NAME.replace("'", "''")
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", f"Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false"],
+                       capture_output=True, text=True)
+    say("Login task removed." if r.returncode == 0 else "No login task found (nothing to remove).")
+
+
 def main() -> None:
     args = sys.argv[1:]
+    if "--install-autostart" in args:
+        return install_autostart()
+    if "--remove-autostart" in args:
+        return remove_autostart()
+    if "--background" in args:
+        global BACKGROUND
+        BACKGROUND = True
+        args += ["--no-browser", "--no-setup"]
+        log = ROOT / "data" / "autostart.log"
+        log.parent.mkdir(exist_ok=True)
+        sys.stdout = sys.stderr = open(log, "a", encoding="utf-8", buffering=1)
     port = int(os.environ.get("ATLAS_PORT", BRAND.get("port", 8765)))
     if "--port" in args:
         port = int(args[args.index("--port") + 1])
@@ -222,6 +289,9 @@ def main() -> None:
     if "--dev" not in args:
         ensure_frontend(npm, "--rebuild" in args)
     if not port_free(port):
+        if BACKGROUND:
+            say(f"{NAME} is already running on port {port} - nothing to do.")
+            return
         die(f"Port {port} is already in use - is {NAME} already running? Use --port to pick another.")
 
     env = {**os.environ, "ATLAS_PORT": str(port), "PYTHONUNBUFFERED": "1"}
