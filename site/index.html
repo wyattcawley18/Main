@@ -279,6 +279,9 @@ p{margin:0}
 .btn-line:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .on-dark .btn-line{color:var(--cream)}
 .on-dark .btn-line:hover{background:var(--cream);color:var(--coffee);border-color:var(--cream)}
+/* the light cards inside dark sections keep dark outline buttons */
+.on-dark .side-card .btn-line{color:var(--ink)}
+.on-dark .side-card .btn-line:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 
 /* ---------- header ---------- */
 .bar{position:fixed;inset:0 0 auto;z-index:50;display:flex;align-items:center;gap:1.2rem;padding:12px var(--gutter);padding-top:max(12px,env(safe-area-inset-top));color:var(--cream);transition:background-color .35s,box-shadow .35s,padding .35s}
